@@ -247,16 +247,17 @@
     return (Number(h.commission) || 0) + moves;
   }
 
-  // Rendimiento = disponible − capital aportado − comisiones + dividendos reinvertidos
-  function holdingReinvestedDividends(pot, holdingId) {
+  // Rendimiento = vale hoy − capital aportado − comisiones + dividendos cobrados.
+  // Un dividendo reinvertido no es aporte: ya está dentro de lo que vale hoy la posición.
+  function holdingCashDividends(pot, holdingId) {
     return (pot.dividends || [])
-      .filter((d) => d.holdingId === holdingId && d.reinvested)
+      .filter((d) => d.holdingId === holdingId && !d.reinvested)
       .reduce((sum, d) => sum + (Number(d.amount) || 0), 0);
   }
 
   function holdingReturns(h, pot) {
-    const reinvested = pot ? holdingReinvestedDividends(pot, h.id) : 0;
-    return (Number(h.available) || 0) - holdingInvested(h) - holdingCommission(h) + reinvested;
+    const cashDividends = pot ? holdingCashDividends(pot, h.id) : 0;
+    return (Number(h.available) || 0) - holdingInvested(h) - holdingCommission(h) + cashDividends;
   }
 
   function normalizeDividend(row) {
@@ -2325,7 +2326,7 @@
       [
         ["Invertido", fmt(outside.invested), ""],
         ["Vale hoy", fmt(outside.available), ""],
-        ["Ganancia", fmt(outside.returns), outside.returnsHint]
+        [isPositionType(pot.type) ? "Rendimiento" : "Ganancia", fmt(outside.returns), outside.returnsHint]
       ].forEach(([label, value, hint]) => {
         const cell = document.createElement("div");
         const k = document.createElement("span");
@@ -2880,7 +2881,7 @@
       );
     } else if (pot.type === "bolsa") {
       const rateNote = usdRate() ? `Con el dólar a ${moneyDec(usdRate())}` : "Escribe el valor del dólar arriba para verlo en pesos";
-      // En pesos, igual que en Ganancia; sin valor del dólar se deja claro que está en dólares
+      // En pesos, igual que en Rendimiento; sin valor del dólar se deja claro que está en dólares
       const inPesos = (value) => (usdRate() ? `${money(toCop(value))} en pesos` : "En dólares");
       document.getElementById("invest-metrics").replaceChildren(
         metric("Vale hoy en pesos", money(toCop(last.available)), rateNote, "", true),
@@ -2888,7 +2889,7 @@
         metric("Vale hoy", moneyInv(last.available, pot), inPesos(last.available)),
         metric("Comisiones", moneyInv(last.commission, pot), inPesos(last.commission)),
         metric(
-          "Ganancia",
+          "Rendimiento",
           moneyInv(last.returns, pot),
           usdRate() ? `${money(toCop(last.returns))} en pesos · ${yieldShare(last.returns, last.invested)}` : `Rentabilidad ${yieldShare(last.returns, last.invested)}`,
           signClass(last.returns)
@@ -2900,8 +2901,8 @@
         metric("Vale hoy", moneyInv(last.available, pot), "Lo que valen todas tus posiciones", "", true),
         metric("Lo que invertiste", moneyInv(last.invested, pot), "Incluye tus aportes"),
         metric("Comisiones", moneyInv(last.commission, pot), "Lo que pagaste al comprar"),
-        metric("Ganancia", moneyInv(last.returns, pot), "Incluye dividendos reinvertidos", signClass(last.returns)),
-        metric("Rentabilidad", yieldShare(last.returns, last.invested), "Ganancia sobre lo invertido", signClass(last.returns))
+        metric("Rendimiento", moneyInv(last.returns, pot), "Incluye dividendos", signClass(last.returns)),
+        metric("Rentabilidad", yieldShare(last.returns, last.invested), "Rendimiento sobre lo invertido", signClass(last.returns))
       );
       paintPositionCharts(pot, last);
     } else {
@@ -2923,7 +2924,7 @@
     const cols = pot.type === "cdt"
       ? ["Mes", "Invertido", "Interés bruto", "Retención", "Interés neto", "Total neto"]
       : isPositionType(pot.type)
-        ? ["Posición", "Invertido", "Comisión", "Vale hoy", "Ganancia"]
+        ? ["Posición", "Invertido", "Comisión", "Vale hoy", "Rendimiento"]
         : ["Mes", "Invertido", "Intereses del mes", "Saldo"];
     cols.forEach((text) => {
       const th = document.createElement("th");
@@ -3055,7 +3056,7 @@
     if (!mine.length) {
       box.appendChild(Object.assign(document.createElement("p"), {
         className: "empty-note",
-        textContent: "Aún no has anotado dividendos de esta posición. Si lo reinvertiste, márcalo y se suma a su ganancia."
+        textContent: "Aún no has anotado dividendos de esta posición. Cada dividendo cuenta como rendimiento, no como aporte. Si lo reinvertiste, márcalo: ya está dentro de lo que vale hoy."
       }));
       return box;
     }
@@ -3272,9 +3273,9 @@
       returnsValue.textContent = moneyInv(holdingReturns(holding, pot), pot);
       const returnsHint = document.createElement("div");
       returnsHint.className = "saving-meta";
-      returnsHint.textContent = "Lo que has ganado o perdido";
+      returnsHint.textContent = "Lo que ha rendido, incluidos los dividendos";
       returnsField.append(
-        Object.assign(document.createElement("label"), { textContent: "Ganancia" }),
+        Object.assign(document.createElement("label"), { textContent: "Rendimiento" }),
         returnsValue,
         returnsHint
       );
