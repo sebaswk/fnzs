@@ -4,7 +4,8 @@
 
   // Cambia a true para volver a mostrar una feature en el menú y en el inicio.
   const FEATURES = {
-    pymes: false
+    pymes: false,
+    "4x1000": false
   };
 
   const FEATURE_LABELS = {
@@ -232,7 +233,7 @@
 
   /* ---------- Menú lateral ---------- */
 
-  const SIDE_DOCK_MIN = 1360;
+  const SIDE_DOCK_MIN = 1100;
   const SIDE_COLLAPSE_KEY = "norte-side-collapsed";
   const SIDE_OPEN_KEY = "norte-side-open";
 
@@ -248,7 +249,9 @@
     pin: SIDE_SVG("<path d=\"m10 7 5 5-5 5\"/><path d=\"M5 5v14\"/>"),
     calendar: SIDE_SVG("<rect x=\"3.5\" y=\"5\" width=\"17\" height=\"15.5\" rx=\"2.5\"/><path d=\"M3.5 10h17M8 3v4M16 3v4\"/>"),
     bank: SIDE_SVG("<path d=\"M3 10 12 4l9 6\"/><path d=\"M5.5 10.5v7M9.8 10.5v7M14.2 10.5v7M18.5 10.5v7\"/><path d=\"M3 20h18\"/>"),
-    plus: SIDE_SVG("<path d=\"M12 5v14M5 12h14\"/>")
+    broker: SIDE_SVG("<path d=\"M4 4v16h16\"/><path d=\"m7.5 15 4-4.5 3 3L19 8\"/><path d=\"M15.5 8H19v3.5\"/>"),
+    plus: SIDE_SVG("<path d=\"M12 5v14M5 12h14\"/>"),
+    edit: SIDE_SVG("<path d=\"M4 20h4L19 9l-4-4L4 16v4Z\"/><path d=\"m13 7 4 4\"/>")
   };
 
   let sideKey = "";
@@ -305,7 +308,7 @@
         children: [
           { key: "interes-compuesto", label: "Interés compuesto", href: feature("interes-compuesto") },
           { key: "creditos", label: "Créditos", href: feature("creditos") },
-          { key: "4x1000", label: "Calculadora de 4x1000", href: feature("4x1000") }
+          { key: "4x1000", label: "Calculadora de 4x1000", href: feature("4x1000"), feature: "4x1000" }
         ]
       },
       { key: "pymes", label: "Pymes", icon: "pymes", href: feature("pymes"), feature: "pymes" }
@@ -416,6 +419,7 @@
         link.setAttribute("href", child.href);
         link.dataset.sideKey = child.key;
         if (child.tab) link.dataset.sideTab = child.tab;
+        if (child.feature) link.dataset.feature = child.feature;
         sub.appendChild(link);
       });
       nav.appendChild(entry.group);
@@ -461,15 +465,16 @@
           });
           sub.appendChild(button);
         });
-        if (item.add) {
-          const add = el("button", "side-sublink side-add", `${SIDE_ICONS.plus}<span>${esc(item.add.label)}</span>`);
+        const adds = item.adds || (item.add ? [item.add] : []);
+        adds.forEach((action) => {
+          const add = el("button", "side-sublink side-add", `${SIDE_ICONS[action.icon] || SIDE_ICONS.plus}<span>${esc(action.label)}</span>`);
           add.type = "button";
           add.addEventListener("click", () => {
-            item.add.run();
+            action.run();
             if (!isDocked()) setOpen(false);
           });
           sub.appendChild(add);
-        }
+        });
         contextBox.appendChild(entry.group);
       });
     }
@@ -496,13 +501,23 @@
       }
     }
 
+    // El menú empieza siempre a la vista. Si lo ocultas, sigue oculto mientras navegas en esta pestaña;
+    // en una visita nueva vuelve a estar desplegado.
     function setCollapsed(collapsed) {
       document.body.classList.toggle("side-collapsed", collapsed);
-      writeStored(SIDE_COLLAPSE_KEY, collapsed);
+      try {
+        window.sessionStorage.setItem(SIDE_COLLAPSE_KEY, JSON.stringify(collapsed));
+      } catch (error) {
+        /* sin almacenamiento: el menú funciona igual, solo no recuerda */
+      }
       paintMode();
     }
 
-    if (readStored(SIDE_COLLAPSE_KEY, false) === true) document.body.classList.add("side-collapsed");
+    try {
+      if (JSON.parse(window.sessionStorage.getItem(SIDE_COLLAPSE_KEY)) === true) document.body.classList.add("side-collapsed");
+    } catch (error) {
+      /* se queda desplegado */
+    }
 
     if (toggle) {
       toggle.addEventListener("click", (event) => {

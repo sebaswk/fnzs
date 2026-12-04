@@ -8,12 +8,50 @@
   gap: 12px;
 }
 
+/* Cambios de aporte: solo aparecen cuando se agrega uno */
+.changes {
+  display: grid;
+  gap: 10px;
+}
+
+.change-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.change-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.change-note {
+  margin: 0;
+  color: var(--negative);
+}
+
+.add-change {
+  justify-self: start;
+}
+
 #inflation-presets {
   margin-bottom: 2px;
 }
 
 .calc-results .table-scroll table {
   min-width: 640px;
+}
+
+@media (max-width: 380px) {
+  .change-card .field-pair {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 380px) {

@@ -48,6 +48,9 @@
     tesoreria: "Una hoja de cálculo libre para planear y hacer cuentas."
   };
   const GMF_RATE = 0.004;
+  // El 4x1000 está apagado por ahora. Cambia a true para volver a ver las casillas, la calculadora y la factura con 4x1000.
+  const GMF_ENABLED = false;
+  const gmfTag = (row) => (GMF_ENABLED && row && row.gmf ? " · con 4x1000" : "");
   const DEBT_COLOR = "#d6a77a";
 
   function uid() {
@@ -63,12 +66,10 @@
       notes: "",
       notesByBank: {},
       incomes: [],
-      expenses: [],
       debts: [],
       contributions: [],
       investments: [],
       transfers: [],
-      purchases: [],
       outflows: [],
       cardRows: []
     };
@@ -80,25 +81,50 @@
     delete row.gmfExempt;
   }
 
+  // «Gastos» y «Compras» ya no existen como secciones: lo que había anotado pasa a
+  // «Transferencias y retiros» para no perder esos movimientos ni cambiar lo que salió del banco.
+  function migrateLegacySpending(entry) {
+    const text = (value) => (typeof value === "string" ? value.trim() : "");
+    const move = (rows, lead) => {
+      if (!Array.isArray(rows)) return;
+      rows.forEach((row) => {
+        if (!row || typeof row !== "object") return;
+        const amount = Number(row.amount) || 0;
+        if (!amount) return;
+        syncGmf(row);
+        const concept = [text(row.name) || lead, categoryById(row.category).label, text(row.note)]
+          .filter(Boolean)
+          .join(" · ");
+        entry.outflows.push({
+          id: row.id || uid(),
+          kind: "transferencia",
+          amount,
+          concept,
+          bankId: row.bankId == null ? "" : row.bankId,
+          gmf: row.gmf
+        });
+      });
+    };
+    move(entry.expenses, "Gasto");
+    move(entry.purchases, "Compra");
+    delete entry.expenses;
+    delete entry.purchases;
+  }
+
   function normalizeMonth(entry) {
     if (!entry) return emptyMonth();
     if (!Array.isArray(entry.investments)) entry.investments = [];
     if (!Array.isArray(entry.contributions)) entry.contributions = [];
     if (!Array.isArray(entry.incomes)) entry.incomes = [];
-    if (!Array.isArray(entry.expenses)) entry.expenses = [];
     if (!Array.isArray(entry.transfers)) entry.transfers = [];
     if (!Array.isArray(entry.debts)) entry.debts = [];
-    if (!Array.isArray(entry.purchases)) entry.purchases = [];
     if (!Array.isArray(entry.outflows)) entry.outflows = [];
     if (!Array.isArray(entry.cardRows)) entry.cardRows = [];
     if (!entry.notesByBank || typeof entry.notesByBank !== "object") entry.notesByBank = {};
     entry.incomes.forEach((row) => {
       if (row.bankId == null) row.bankId = "";
     });
-    entry.expenses.forEach((row) => {
-      if (row.bankId == null) row.bankId = "";
-      syncGmf(row);
-    });
+    migrateLegacySpending(entry);
     entry.contributions.forEach((row) => {
       if (typeof row.concept !== "string") row.concept = "";
       syncGmf(row);
@@ -124,15 +150,6 @@
       if (row.investmentId == null) row.investmentId = "";
       syncGmf(row);
       row.amount = Number(row.amount) || 0;
-    });
-    entry.purchases.forEach((row) => {
-      if (!row.id) row.id = uid();
-      if (row.bankId == null) row.bankId = "";
-      if (typeof row.name !== "string") row.name = "";
-      if (typeof row.note !== "string") row.note = "";
-      row.category = categoryById(row.category).id;
-      row.amount = Number(row.amount) || 0;
-      syncGmf(row);
     });
     entry.outflows.forEach((row) => {
       if (!row.id) row.id = uid();
@@ -327,11 +344,18 @@
     };
   }
 
+  // Un broker es un banco de otro tipo: mismo id, mismos datos. Los datos anteriores no tienen «kind» y siguen siendo bancos.
   function normalizeBank(row) {
+    const kind = row.kind === "broker" ? "broker" : "banco";
     return {
       id: row.id || uid(),
-      name: row.name || "Banco"
+      name: row.name || (kind === "broker" ? "Broker" : "Banco"),
+      kind
     };
+  }
+
+  function isBroker(bank) {
+    return Boolean(bank) && bank.kind === "broker";
   }
 
   function normalizeAsset(row) {
@@ -370,6 +394,10 @@
     investments: [],
     years: {}
   };
+
+  // Resumen: qué casilla está elegida (deudas, tarjetas, ahorros o inversiones) y cuál inversión
+  let overviewSection = null;
+  let overviewInvestId = null;
 
   const overview = document.getElementById("view-overview");
   const monthView = document.getElementById("view-month");
@@ -412,10 +440,12 @@
     return (Number(usdAmount) || 0) * usdRate();
   }
 
-  function defaultBankId() {
+  // Para ahorros, deudas, tarjetas y cuentas (onlyBank) no se propone un broker
+  function defaultBankId(onlyBank) {
     const active = activeBankId();
     if (active !== null) return active;
-    return state.banks[0] ? state.banks[0].id : "";
+    const usable = state.banks.filter((bank) => !onlyBank || !isBroker(bank));
+    return usable[0] ? usable[0].id : "";
   }
 
   function categoryById(id) {
@@ -492,12 +522,10 @@
       buckets.get(key).push({ amount, charged: Boolean(charged) });
     };
     const source = entry || emptyMonth();
-    (source.expenses || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.debts || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.contributions || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.investments || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.transfers || []).forEach((row) => add(row.fromBankId, row.amount, row.gmf));
-    (source.purchases || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.outflows || []).forEach((row) => add(row.bankId, row.amount, row.gmf));
     (source.cardRows || []).forEach((row) => {
       if (row.kind === "pago") add(row.bankId, row.amount, row.gmf);
@@ -551,6 +579,12 @@
     return activeBankId() === null;
   }
 
+  // El que se mira es un broker: solo inversiones y movimientos entre mis bancos
+  function activeIsBroker() {
+    const active = activeBankId();
+    return active ? isBroker(state.banks.find((item) => item.id === active)) : false;
+  }
+
   function rowMatchesActiveBank(row) {
     const active = activeBankId();
     if (active === null) return true;
@@ -568,12 +602,10 @@
       return {
         notes: entry.notes || "",
         incomes: entry.incomes || [],
-        expenses: entry.expenses || [],
         debts: entry.debts || [],
         contributions: entry.contributions || [],
         investments: entry.investments || [],
         transfers: entry.transfers || [],
-        purchases: entry.purchases || [],
         outflows: entry.outflows || [],
         cardRows: entry.cardRows || []
       };
@@ -581,14 +613,12 @@
     return {
       notes: (entry.notesByBank && entry.notesByBank[active]) || "",
       incomes: filterMonthRows(entry.incomes),
-      expenses: filterMonthRows(entry.expenses),
       debts: filterMonthRows(entry.debts),
       contributions: filterMonthRows(entry.contributions),
       investments: filterMonthRows(entry.investments),
       transfers: (entry.transfers || []).filter((row) =>
         (row.fromBankId || "") === active || (row.toBankId || "") === active
       ),
-      purchases: filterMonthRows(entry.purchases),
       outflows: filterMonthRows(entry.outflows),
       cardRows: filterMonthRows(entry.cardRows)
     };
@@ -685,13 +715,9 @@
       .reduce((sum, row) => sum + Math.abs(Number(row.amount) || 0), 0);
   }
 
-  // Todo lo que cuenta como gasto del mes: gastos, compras y compras con tarjeta
+  // Lo que se compró con tarjeta en el mes (el gasto con tipo: café, mercado, ropa…)
   function spendRows(entry) {
-    return [
-      ...((entry && entry.expenses) || []),
-      ...((entry && entry.purchases) || []),
-      ...((entry && entry.cardRows) || []).filter((row) => row.kind === "compra")
-    ];
+    return ((entry && entry.cardRows) || []).filter((row) => row.kind === "compra");
   }
 
   function monthTotals(entry) {
@@ -699,7 +725,7 @@
     const cardBuy = sumCardRows(entry && entry.cardRows, "compra");
     const cardPay = sumCardRows(entry && entry.cardRows, "pago");
     const outflow = sumList(entry && entry.outflows);
-    const expense = sumList(entry && entry.expenses) + sumList(entry && entry.purchases) + cardBuy;
+    const expense = cardBuy;
     const contrib = sumContribs(entry && entry.contributions);
     const investDirect = sumList(entry && entry.investments);
     const active = activeBankId();
@@ -709,7 +735,7 @@
     const aportes = Math.max(contrib, 0);
     const retiros = Math.max(-contrib, 0);
     // Lo que de verdad sale de tus bancos (las compras con tarjeta salen cuando pagas la tarjeta)
-    const cashOut = expense - cardBuy + debt.pay + aportes + invest + outflow + cardPay;
+    const cashOut = debt.pay + aportes + invest + outflow + cardPay;
     return {
       income,
       expense,
@@ -734,7 +760,7 @@
     };
   }
 
-  function yearTotals(year) {
+  function yearTotals(year, onlyMonths) {
     const y = state.years[String(year)];
     const acc = {
       income: 0, expense: 0, contrib: 0, invest: 0,
@@ -743,7 +769,8 @@
       outflow: 0, cardBuy: 0, cardPay: 0, cashOut: 0
     };
     if (!y) return acc;
-    Object.values(y.months).forEach((entry) => {
+    Object.entries(y.months).forEach(([key, entry]) => {
+      if (onlyMonths && !onlyMonths.includes(key)) return;
       const t = monthTotals(monthViewEntry(normalizeMonth(entry)));
       acc.income += t.income;
       acc.expense += t.expense;
@@ -767,6 +794,13 @@
       acc.balance += t.balance;
     });
     return acc;
+  }
+
+  // Los años que tiene el usuario (los que agregó) más el que está viendo
+  function userYears() {
+    const keys = Object.keys(state.years).map(Number);
+    keys.push(state.viewYear);
+    return [...new Set(keys)].filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
   }
 
   function allYearsList() {
@@ -1076,11 +1110,22 @@
     return Norte.menuSelect(value, options, onChange);
   }
 
-  function bankOptions(includeEmpty) {
+  // only = "banco" deja fuera a los brokers (ahorros, deudas y tarjetas no van en un broker);
+  // keep conserva el que ya estaba elegido para no perder datos antiguos.
+  function bankOptions(includeEmpty, only, keep) {
     const opts = [];
     if (includeEmpty) opts.push({ value: "", label: "Sin banco" });
-    state.banks.forEach((bank) => opts.push({ value: bank.id, label: bank.name }));
+    state.banks.forEach((bank) => {
+      if (only === "banco" && isBroker(bank) && bank.id !== keep) return;
+      opts.push({ value: bank.id, label: isBroker(bank) ? `${bank.name} · broker` : bank.name });
+    });
     return opts;
+  }
+
+  function bankFilterOptions(kind) {
+    return state.banks
+      .filter((bank) => (kind === "broker") === isBroker(bank))
+      .map((bank) => ({ id: bank.id, label: bank.name }));
   }
 
   function monthOptions() {
@@ -1145,14 +1190,16 @@
   // Año y banco también se pueden cambiar desde el menú lateral
   function syncSideContext() {
     if (!Norte.setSideContext) return;
-    const years = allYearsList();
+    const years = userYears();
     const nextYear = years[years.length - 1] + 1;
+    const brokers = bankFilterOptions("broker");
     const filters = [
       { id: "all", label: "Todos" },
-      ...state.banks.map((bank) => ({ id: bank.id, label: bank.name })),
+      ...bankFilterOptions("banco"),
       { id: "none", label: "Sin banco" }
     ];
-    const bankLabel = (filters.find((item) => item.id === state.bankFilter) || filters[0]).label;
+    const brokerPicked = brokers.find((item) => item.id === state.bankFilter);
+    const bankLabel = brokerPicked ? "Ninguno" : (filters.find((item) => item.id === state.bankFilter) || filters[0]).label;
     Norte.setSideContext({
       label: "Estás viendo",
       groups: [
@@ -1163,7 +1210,10 @@
           value: String(state.viewYear),
           options: years.map((year) => ({ id: year, label: String(year), active: year === state.viewYear })),
           onSelect: (year) => selectYear(Number(year)),
-          add: { label: `Añadir ${nextYear}`, run: () => selectYear(nextYear) }
+          adds: [
+            { label: `Añadir ${nextYear}`, run: () => selectYear(nextYear) },
+            { label: "Editar años", icon: "edit", run: () => openYearsModal() }
+          ]
         },
         {
           key: "ctx-bank",
@@ -1173,7 +1223,23 @@
           compact: true,
           options: filters.map((item) => ({ id: item.id, label: item.label, active: item.id === state.bankFilter })),
           onSelect: selectBank,
-          add: { label: "Agregar banco", run: () => document.getElementById("btn-manage-banks").click() }
+          adds: [
+            { label: "Agregar banco", run: () => addBankEntry("banco") },
+            { label: "Editar bancos y brokers", icon: "edit", run: () => openBanksModal() }
+          ]
+        },
+        {
+          key: "ctx-broker",
+          label: "Broker",
+          icon: "broker",
+          value: brokerPicked ? brokerPicked.name : (brokers.length ? "Elige uno" : "Ninguno"),
+          compact: true,
+          options: brokers.map((item) => ({ id: item.id, label: item.label, active: item.id === state.bankFilter })),
+          onSelect: selectBank,
+          adds: [
+            { label: "Agregar broker", run: () => addBankEntry("broker") },
+            { label: "Editar bancos y brokers", icon: "edit", run: () => openBanksModal() }
+          ]
         }
       ]
     });
@@ -1259,6 +1325,8 @@
   }
 
   function openInvest(id) {
+    overviewSection = "invest";
+    overviewInvestId = id;
     state.openInvestId = id;
     state.openMonth = null;
     if (location.hash) history.replaceState(null, "", location.pathname + location.search);
@@ -1285,105 +1353,131 @@
   }
 
   function renderYearBar() {
-    document.getElementById("year-label").textContent = String(state.viewYear);
     const monthsYear = document.getElementById("months-year");
     if (monthsYear) monthsYear.textContent = String(state.viewYear);
-    const chips = document.getElementById("year-chips");
-    chips.replaceChildren();
-    allYearsList().forEach((year) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `chip${year === state.viewYear ? " is-active" : ""}`;
-      button.textContent = String(year);
-      button.addEventListener("click", () => {
-        state.viewYear = year;
-        ensureYear(year);
-        if (state.openMonth) closeMonth();
-        else if (state.openInvestId) closeInvest();
-        else render();
-      });
-      chips.appendChild(button);
-    });
     const usdInput = document.getElementById("usd-rate");
     if (usdInput && document.activeElement !== usdInput) {
       usdInput.value = state.usdRate ? String(state.usdRate) : "";
     }
-    renderBankChips();
   }
 
-  function renderBankChips() {
-    const box = document.getElementById("bank-chips");
-    box.replaceChildren();
-    const filters = [
+  // Todos, bancos, brokers y sin banco (los brokers van marcados)
+  function bankChipFilters() {
+    return [
       { id: "all", label: "Todos" },
-      ...state.banks.map((bank) => ({ id: bank.id, label: bank.name })),
+      ...bankFilterOptions("banco"),
+      ...bankFilterOptions("broker").map((item) => ({ ...item, broker: true })),
       { id: "none", label: "Sin banco" }
     ];
-    filters.forEach((filter) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = `chip${state.bankFilter === filter.id ? " is-active" : ""}`;
-      button.textContent = filter.label;
-      button.addEventListener("click", () => {
-        state.bankFilter = filter.id;
-        render();
-      });
-      box.appendChild(button);
-    });
   }
 
-  function moveBank(index, delta) {
-    const next = index + delta;
-    if (next < 0 || next >= state.banks.length) return;
-    const [item] = state.banks.splice(index, 1);
-    state.banks.splice(next, 0, item);
+  // Bancos y brokers se ordenan por separado: se intercambia solo con el vecino de su misma clase
+  function moveBank(bank, delta) {
+    const peers = state.banks.filter((item) => isBroker(item) === isBroker(bank));
+    const neighbor = peers[peers.indexOf(bank) + delta];
+    if (!neighbor) return;
+    const from = state.banks.indexOf(bank);
+    const to = state.banks.indexOf(neighbor);
+    state.banks[from] = neighbor;
+    state.banks[to] = bank;
     renderBanksModal();
-    renderBankChips();
+    syncSideContext();
+  }
+
+  // Cambiar de banco a broker (o al revés) es cambiar la marca del mismo registro: no se mueve ni se borra nada
+  function convertBank(bank, kind) {
+    bank.kind = kind === "broker" ? "broker" : "banco";
+    renderBanksModal();
+    syncSideContext();
+    Norte.toast(bank.kind === "broker"
+      ? `«${bank.name || "Broker"}» ahora es un broker. Tus datos siguen igual.`
+      : `«${bank.name || "Banco"}» ahora es un banco. Tus datos siguen igual.`);
   }
 
   function renderBanksModal() {
-    const box = document.getElementById("banks-list");
-    box.replaceChildren();
-    if (!state.banks.length) {
-      const p = document.createElement("p");
-      p.className = "empty-note";
-      p.textContent = "Añade Bancolombia, Nequi, Davivienda… para filtrar patrimonio, ahorros e inversiones.";
-      box.appendChild(p);
-      return;
-    }
-    state.banks.forEach((bank, index) => {
+    const boxes = {
+      banco: document.getElementById("banks-list"),
+      broker: document.getElementById("brokers-list")
+    };
+    Object.values(boxes).forEach((box) => box.replaceChildren());
+    const empties = {
+      banco: "Añade Bancolombia, Nequi, Davivienda… y filtra patrimonio, ahorros e inversiones.",
+      broker: "Aún no tienes brokers. Si ya guardas inversiones en un banco, ábrelo aquí y usa «Pasar a broker»: se conservan todos sus datos."
+    };
+    Object.entries(boxes).forEach(([kind, box]) => {
+      if (state.banks.some((bank) => isBroker(bank) === (kind === "broker"))) return;
+      box.appendChild(Object.assign(document.createElement("p"), { className: "empty-note", textContent: empties[kind] }));
+    });
+    state.banks.forEach((bank) => {
+      const peers = state.banks.filter((item) => isBroker(item) === isBroker(bank));
+      const index = peers.indexOf(bank);
+      const box = isBroker(bank) ? boxes.broker : boxes.banco;
       const card = document.createElement("article");
       card.className = "saving-card bank-card";
+      const broker = isBroker(bank);
       const nameField = document.createElement("div");
-      nameField.className = "field";
+      nameField.className = "field bank-name";
       const label = document.createElement("label");
-      label.textContent = "Nombre del banco";
+      label.textContent = broker ? "Nombre del broker" : "Nombre del banco";
       nameField.append(
         label,
         makeInput(bank.name, (input) => {
           bank.name = input.value;
-          renderBankChips();
-        }, { type: "text", placeholder: "Bancolombia" })
+          syncSideContext();
+        }, { type: "text", placeholder: broker ? "Trii, Interactive Brokers…" : "Bancolombia" })
       );
+      // Pasar de un tipo a otro no mueve ni borra nada: es el mismo registro, con los mismos datos
+      const kindField = document.createElement("div");
+      kindField.className = "field bank-kind-field";
+      const convert = document.createElement("button");
+      convert.type = "button";
+      convert.className = "btn btn-outline bank-convert";
+      convert.textContent = broker ? "Pasar a banco" : "Pasar a broker";
+      convert.addEventListener("click", () => convertBank(bank, broker ? "banco" : "broker"));
+      kindField.append(
+        Object.assign(document.createElement("label"), { textContent: "Tipo" }),
+        convert
+      );
+      const owns = {
+        savings: state.savings.filter((s) => s.bankId === bank.id).length,
+        debts: state.debts.filter((d) => d.bankId === bank.id).length,
+        cards: state.cards.filter((c) => c.bankId === bank.id).length,
+        investments: state.investments.filter((s) => s.bankId === bank.id).length
+      };
+      const extras = owns.savings + owns.debts + owns.cards;
+      let hint = null;
+      if (!broker && owns.investments > 0 && extras === 0) {
+        hint = document.createElement("div");
+        hint.className = "bank-kind-hint";
+        hint.append(Object.assign(document.createElement("span"), {
+          textContent: "Solo tiene inversiones: ¿es un broker? Usa «Pasar a broker»; se conservan todos sus datos."
+        }));
+      } else if (broker && extras > 0) {
+        hint = document.createElement("div");
+        hint.className = "bank-kind-hint";
+        hint.append(Object.assign(document.createElement("span"), {
+          textContent: `Ya tenía ${owns.savings} ahorros, ${owns.debts} deudas y ${owns.cards} tarjetas. Se conservan y siguen contando; solo se muestran en Movimientos mientras tengan datos.`
+        }));
+      }
       const order = document.createElement("div");
       order.className = "bank-order";
       const up = document.createElement("button");
       up.type = "button";
       up.className = "btn btn-sm btn-icon";
       up.textContent = "↑";
-      up.setAttribute("aria-label", "Subir banco");
+      up.setAttribute("aria-label", broker ? "Subir broker" : "Subir banco");
       up.disabled = index === 0;
-      up.addEventListener("click", () => moveBank(index, -1));
+      up.addEventListener("click", () => moveBank(bank, -1));
       const down = document.createElement("button");
       down.type = "button";
       down.className = "btn btn-sm btn-icon";
       down.textContent = "↓";
-      down.setAttribute("aria-label", "Bajar banco");
-      down.disabled = index === state.banks.length - 1;
-      down.addEventListener("click", () => moveBank(index, 1));
+      down.setAttribute("aria-label", broker ? "Bajar broker" : "Bajar banco");
+      down.disabled = index === peers.length - 1;
+      down.addEventListener("click", () => moveBank(bank, 1));
       order.append(up, down, removeButton(() => {
         const id = bank.id;
-        state.banks.splice(index, 1);
+        state.banks.splice(state.banks.indexOf(bank), 1);
         state.accounts.forEach((acc) => { if (acc.bankId === id) acc.bankId = ""; });
         state.savings.forEach((s) => { if (s.bankId === id) s.bankId = ""; });
         state.investments.forEach((s) => { if (s.bankId === id) s.bankId = ""; });
@@ -1393,7 +1487,8 @@
         renderBanksModal();
         render();
       }));
-      card.append(nameField, order);
+      card.append(nameField, kindField, order);
+      if (hint) card.appendChild(hint);
       box.appendChild(card);
     });
   }
@@ -1421,17 +1516,20 @@
     if (state.banks.length || state.accounts.length || state.assets.length || state.savings.length
       || state.investments.length || state.debts.length || state.cards.length) return false;
     return !Object.values(state.years).some((year) => Object.values(year.months || {}).some((entry) =>
-      ["incomes", "expenses", "debts", "contributions", "investments", "transfers", "purchases", "outflows", "cardRows"].some((field) => (entry[field] || []).length)
+      ["incomes", "debts", "contributions", "investments", "transfers", "outflows", "cardRows"].some((field) => (entry[field] || []).length)
     ));
   }
 
   function renderOverview() {
     const onboarding = document.getElementById("onboarding");
     if (onboarding) onboarding.hidden = !isFreshStart();
+    const brokerActive = activeIsBroker();
     const totals = yearTotals(state.viewYear);
     const carry = carryInTotals(state.viewYear);
     const patrimonio = patrimonioBreakdown(state.viewYear);
-    const spentShare = totals.income > 0 ? (totals.expense / totals.income) * 100 : 0;
+    const spentShare = totals.income > 0
+      ? ((totals.cashOut + totals.transferOut + totals.transferInvest) / totals.income) * 100
+      : 0;
     const filterNote = state.bankFilter === "all"
       ? "Todos los bancos"
       : state.bankFilter === "none"
@@ -1449,18 +1547,22 @@
         true
       ),
       metric("Ingresos del año", money(totals.income), `Lo que entró en ${state.viewYear}`),
-      metric("Gastos del año", money(totals.egresos), "Lo que gastaste en el día a día"),
-      metric(
-        "Ahorros e inversiones",
-        money(patrimonio.savings + patrimonio.investments),
-        carry.priorFlow > 0
-          ? "Incluye lo que traes de años anteriores"
-          : `Ahorros ${money(patrimonio.savings)} · Inversiones ${money(patrimonio.investments)}`
-      ),
+      brokerActive && !patrimonio.savings
+        ? metric("Invertido este año", money(totals.invest), `Lo que pusiste en tus inversiones en ${state.viewYear}`)
+        : metric("Compras con tarjeta", money(totals.egresos), `Lo que compraste con tarjeta en ${state.viewYear}`),
+      brokerActive && !patrimonio.savings
+        ? metric("Inversiones", money(patrimonio.investments), "Lo que valen hoy")
+        : metric(
+          "Ahorros e inversiones",
+          money(patrimonio.savings + patrimonio.investments),
+          carry.priorFlow > 0
+            ? "Incluye lo que traes de años anteriores"
+            : `Ahorros ${money(patrimonio.savings)} · Inversiones ${money(patrimonio.investments)}`
+        ),
       metric(
         "Te quedó libre",
         money(totals.balance),
-        totals.income > 0 ? `Gastaste el ${Norte.formatPct(spentShare)} de lo que entró` : "Aún no hay ingresos este año",
+        totals.income > 0 ? `Salió el ${Norte.formatPct(spentShare)} de lo que entró` : "Aún no hay ingresos este año",
         totals.balance >= 0 ? "positive" : "negative"
       )
     );
@@ -1477,12 +1579,12 @@
         shortLabels: MONTHS.map((name) => name.slice(0, 3)),
         series: [
           { name: "Ingresos", color: "#3fd49a", stack: "entra", values: months.map((t) => t.income) },
-          { name: "Gastos", color: "#f07d6e", stack: "sale", values: months.map((t) => t.expense) },
+          { name: "Compras con tarjeta", color: "#f07d6e", stack: "sale", values: months.map((t) => t.expense) },
           { name: "A deudas", color: DEBT_COLOR, stack: "sale", values: months.map((t) => t.debtPay) },
           { name: "Transferencias y retiros", color: "#7fb3c8", stack: "sale", values: months.map((t) => t.outflow) },
           { name: "A ahorros", color: "#6c9eff", stack: "sale", values: months.map((t) => t.aportes) },
           { name: "A inversiones", color: "#a68cf7", stack: "sale", values: months.map((t) => t.invest) }
-        ].filter((serie) => !["A deudas", "Transferencias y retiros"].includes(serie.name) || serie.values.some((value) => value > 0)),
+        ].filter((serie) => !["Compras con tarjeta", "A deudas", "Transferencias y retiros"].includes(serie.name) || serie.values.some((value) => value > 0)),
         lines: [{ name: "Te quedó", color: "#f3b65b", values: months.map((t) => t.balance) }],
         format: money,
         formatAxis: (value) => Norte.formatCompact(value, CURRENCY),
@@ -1491,7 +1593,7 @@
           const t = months[i];
           const rows = [
             { name: "Ingresos", color: "#3fd49a", value: money(t.income) },
-            { name: "Gastos", color: "#f07d6e", value: money(t.expense) }
+            { name: "Compras con tarjeta", color: "#f07d6e", value: money(t.expense) }
           ];
           if (t.debtPay > 0) rows.push({ name: "A deudas", color: DEBT_COLOR, value: money(t.debtPay) });
           if (t.outflow > 0) rows.push({ name: "Transferencias y retiros", color: "#7fb3c8", value: money(t.outflow) });
@@ -1512,7 +1614,7 @@
       NorteCharts.breakdown(document.getElementById("year-donut"), yearOutflowSlices(state.viewYear), {
         format: money,
         totalLabel: "Salió en total",
-        empty: "Aún no hay gastos ni aportes este año."
+        empty: "Aún no hay egresos ni aportes este año."
       });
     }
 
@@ -1534,11 +1636,75 @@
     const cardsBtn = document.getElementById("toggle-cards-layout");
     const debtsBtn = document.getElementById("toggle-debts-layout");
     const savingsBtn = document.getElementById("toggle-savings-layout");
-    const investBtn = document.getElementById("toggle-invest-layout");
     if (cardsBtn) cardsBtn.textContent = layoutToggleLabel(state.cardsLayout);
     if (debtsBtn) debtsBtn.textContent = layoutToggleLabel(state.debtsLayout);
     if (savingsBtn) savingsBtn.textContent = layoutToggleLabel(state.savingsLayout);
-    if (investBtn) investBtn.textContent = layoutToggleLabel(state.investLayout);
+  }
+
+  // Resumen: casillas para elegir qué ver (Deudas, Tarjetas de crédito, Ahorros, Inversiones)
+  const OVERVIEW_SECTIONS = [
+    { id: "debts", label: "Deudas", one: "deuda", many: "deudas", none: "Sin deudas" },
+    { id: "cards", label: "Tarjetas de crédito", one: "tarjeta", many: "tarjetas", none: "Sin tarjetas" },
+    { id: "savings", label: "Ahorros", one: "ahorro", many: "ahorros", none: "Sin ahorros" },
+    { id: "invest", label: "Inversiones", one: "inversión", many: "inversiones", none: "Sin inversiones" }
+  ];
+
+  function overviewStats() {
+    const mine = (list) => list.filter((item) => matchesBank(item.bankId));
+    const debts = mine(state.debts);
+    const cards = mine(state.cards);
+    const savings = mine(state.savings);
+    const invest = mine(state.investments);
+    return {
+      debts: { count: debts.length, amount: debts.reduce((sum, item) => sum + debtBalance(item), 0) },
+      cards: { count: cards.length, amount: cards.reduce((sum, item) => sum + cardBalance(item), 0) },
+      savings: { count: savings.length, amount: savings.reduce((sum, item) => sum + potTotal("saving", item.id), 0) },
+      invest: { count: invest.length, amount: invest.reduce((sum, item) => sum + investmentWealthCop(item), 0) }
+    };
+  }
+
+  function renderOverviewPicker(focusActive) {
+    const picker = document.getElementById("overview-picker");
+    if (!picker) return;
+    const stats = overviewStats();
+    // Un broker solo muestra inversiones; lo demás aparece solo si ya tenía datos
+    const broker = activeIsBroker();
+    const visible = OVERVIEW_SECTIONS.filter((section) => !broker || section.id === "invest" || stats[section.id].count > 0);
+    let current = visible.find((section) => section.id === overviewSection);
+    if (!current) current = visible.find((section) => stats[section.id].count > 0) || visible[0];
+    picker.replaceChildren();
+    visible.forEach((section) => {
+      const stat = stats[section.id];
+      const selected = section === current;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `egreso-tile${selected ? " is-active" : ""}${stat.count ? " has-rows" : ""}`;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(selected));
+      button.setAttribute("aria-controls", `overview-panel-${section.id}`);
+      button.dataset.overview = section.id;
+      button.append(
+        Object.assign(document.createElement("span"), { className: "egreso-name", textContent: section.label }),
+        Object.assign(document.createElement("strong"), { className: "egreso-amount", textContent: money(stat.amount) }),
+        Object.assign(document.createElement("span"), {
+          className: "egreso-count",
+          textContent: stat.count ? `${stat.count} ${stat.count === 1 ? section.one : section.many}` : section.none
+        })
+      );
+      button.addEventListener("click", () => {
+        overviewSection = section.id;
+        renderOverviewPicker(true);
+      });
+      picker.appendChild(button);
+    });
+    OVERVIEW_SECTIONS.forEach((section) => {
+      const panel = document.getElementById(`overview-panel-${section.id}`);
+      if (panel) panel.hidden = section !== current;
+    });
+    if (focusActive) {
+      const tile = picker.querySelector(".egreso-tile.is-active");
+      if (tile) tile.focus();
+    }
   }
 
   function reorderControls(list, visible, item, rerender) {
@@ -1572,6 +1738,7 @@
   }
 
   function paintDebtsTotal(list) {
+    renderOverviewPicker();
     const box = document.getElementById("debts-total");
     if (!box) return;
     if (!list.length) {
@@ -1700,7 +1867,7 @@
         fieldWrap("Nombre", makeInput(debt.name, (input) => {
           debt.name = input.value;
         }, { type: "text", placeholder: "Tarjeta de crédito" })),
-        fieldWrap("Banco", makeSelect(debt.bankId || "", bankOptions(true), (value) => {
+        fieldWrap("Banco", makeSelect(debt.bankId || "", bankOptions(true, "banco", debt.bankId), (value) => {
           debt.bankId = value;
           render();
         })),
@@ -1718,6 +1885,7 @@
   }
 
   function paintCardsTotal(list) {
+    renderOverviewPicker();
     const box = document.getElementById("cards-total");
     if (!box) return;
     if (!list.length) {
@@ -1846,7 +2014,7 @@
         fieldWrap("Nombre", makeInput(card.name, (input) => {
           card.name = input.value;
         }, { type: "text", placeholder: "Visa Gold" })),
-        fieldWrap("Banco", makeSelect(card.bankId || "", bankOptions(true), (value) => {
+        fieldWrap("Banco", makeSelect(card.bankId || "", bankOptions(true, "banco", card.bankId), (value) => {
           card.bankId = value;
           render();
         })),
@@ -1868,6 +2036,7 @@
   }
 
   function paintSavingsTotal(list) {
+    renderOverviewPicker();
     const box = document.getElementById("savings-total");
     if (!box) return;
     if (!list.length) {
@@ -1975,7 +2144,7 @@
       bankField.className = "field";
       bankField.append(
         Object.assign(document.createElement("label"), { textContent: "Banco" }),
-        makeSelect(pot.bankId || "", bankOptions(true), (value) => {
+        makeSelect(pot.bankId || "", bankOptions(true, "banco", pot.bankId), (value) => {
           pot.bankId = value;
           render();
         })
@@ -2050,9 +2219,11 @@
   function renderInvestments() {
     const list = state.investments.filter((s) => matchesBank(s.bankId));
     const box = document.getElementById("invest-list");
+    const picker = document.getElementById("invest-picker");
     box.replaceChildren();
-    syncLayoutToggles();
+    if (picker) picker.replaceChildren();
     if (!list.length) {
+      if (picker) picker.hidden = true;
       const p = document.createElement("p");
       p.className = "empty-note";
       p.textContent = state.investments.length
@@ -2060,53 +2231,40 @@
         : "Agrega un CDT, una cuenta de alta rentabilidad, acciones o cualquier otra inversión con lo que ya tienes invertido.";
       box.appendChild(p);
       renderInvestPortfolio([]);
+      renderOverviewPicker();
       return;
     }
-    list.forEach((pot) => {
-      const index = state.investments.findIndex((item) => item.id === pot.id);
-      if (state.investLayout === "compact") {
-        const row = document.createElement("article");
-        row.className = "compact-row";
-        const snapshot = investmentSnapshot(pot);
-        const shown = pot.type === "bolsa"
-          ? `${moneyInv(snapshot.available, pot)} · ${money(toCop(snapshot.available))}`
-          : money(pot.type === "cdt" ? investmentWealthCop(pot) : snapshot.available);
-        const main = document.createElement("div");
-        main.className = "compact-main";
-        main.append(
-          Object.assign(document.createElement("strong"), { textContent: pot.name || "Sin nombre" }),
+    // Cada inversión tiene su casilla (tipo, nombre y lo que vale hoy); la elegida muestra su resumen
+    const selected = list.find((item) => item.id === overviewInvestId) || list[0];
+    overviewInvestId = selected.id;
+    if (picker) {
+      picker.hidden = false;
+      list.forEach((item) => {
+        const isOpen = item === selected;
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = `holding-tile${isOpen ? " is-active" : ""}`;
+        tile.setAttribute("role", "tab");
+        tile.setAttribute("aria-selected", String(isOpen));
+        tile.append(
+          Object.assign(document.createElement("span"), { className: "holding-kind", textContent: investTypeLabel(item.type) }),
+          Object.assign(document.createElement("strong"), { className: "holding-name", textContent: item.name || "Sin nombre" }),
           Object.assign(document.createElement("span"), {
-            className: "faint",
-            textContent: `${investTypeLabel(pot.type)} · ${bankName(pot.bankId)}`
+            className: "holding-gain",
+            textContent: `${money(investmentWealthCop(item))} · ${bankName(item.bankId)}`
           })
         );
-        const amount = document.createElement("strong");
-        amount.className = "compact-money";
-        amount.textContent = shown;
-        const openBtn = document.createElement("button");
-        openBtn.type = "button";
-        openBtn.className = "btn btn-sm";
-        openBtn.textContent = "Abrir";
-        openBtn.addEventListener("click", () => openInvest(pot.id));
-        row.append(
-          main,
-          amount,
-          reorderControls(state.investments, list, pot, renderInvestments),
-          openBtn,
-          removeButton(() => {
-            state.investments.splice(index, 1);
-            Object.values(state.years).forEach((year) => {
-              Object.values(year.months || {}).forEach((entry) => {
-                entry.investments = (entry.investments || []).filter((item) => item.investmentId !== pot.id);
-              });
-            });
-            if (state.openInvestId === pot.id) state.openInvestId = null;
-            render();
-          })
-        );
-        box.appendChild(row);
-        return;
-      }
+        tile.addEventListener("click", () => {
+          overviewInvestId = item.id;
+          renderInvestments();
+          const active = picker.querySelector(".holding-tile.is-active");
+          if (active) active.focus();
+        });
+        picker.appendChild(tile);
+      });
+    }
+    [selected].forEach((pot) => {
+      const index = state.investments.findIndex((item) => item.id === pot.id);
       const card = document.createElement("article");
       card.className = "invest-card";
       const total = potTotal("investment", pot.id);
@@ -2189,6 +2347,7 @@
       box.appendChild(card);
     });
     renderInvestPortfolio(list);
+    renderOverviewPicker();
   }
 
   function holdingDisplayName(holding) {
@@ -2712,11 +2871,13 @@
       );
     } else if (pot.type === "bolsa") {
       const rateNote = usdRate() ? `Con el dólar a ${moneyDec(usdRate())}` : "Escribe el valor del dólar arriba para verlo en pesos";
+      // En pesos, igual que en Ganancia; sin valor del dólar se deja claro que está en dólares
+      const inPesos = (value) => (usdRate() ? `${money(toCop(value))} en pesos` : "En dólares");
       document.getElementById("invest-metrics").replaceChildren(
         metric("Vale hoy en pesos", money(toCop(last.available)), rateNote, "", true),
-        metric("Lo que invertiste", moneyInv(last.invested, pot), "En dólares"),
-        metric("Vale hoy", moneyInv(last.available, pot), "En dólares"),
-        metric("Comisiones", moneyInv(last.commission, pot), "En dólares"),
+        metric("Lo que invertiste", moneyInv(last.invested, pot), inPesos(last.invested)),
+        metric("Vale hoy", moneyInv(last.available, pot), inPesos(last.available)),
+        metric("Comisiones", moneyInv(last.commission, pot), inPesos(last.commission)),
         metric(
           "Ganancia",
           moneyInv(last.returns, pot),
@@ -2820,7 +2981,8 @@
   function rowEnd(row, remove) {
     const end = document.createElement("div");
     end.className = "row-end";
-    end.append(gmfToggle(row), remove);
+    if (GMF_ENABLED) end.append(gmfToggle(row));
+    end.append(remove);
     return end;
   }
 
@@ -2845,7 +3007,93 @@
     }, { type: "number", min: "0", step: "0.01", placeholder: "0", inputmode: "decimal" });
   }
 
+  // Posición abierta en cada producto (solo para la pantalla, no se guarda en el archivo)
+  const openHolding = new Map();
+
+  function holdingKindLabel(holding) {
+    return (BOLSA_KINDS.find((k) => k.id === holding.kind) || BOLSA_KINDS[0]).label;
+  }
+
+  function paintGain(node, value, pot) {
+    node.textContent = moneyInv(value, pot);
+    node.classList.toggle("positive", value > 0);
+    node.classList.toggle("negative", value < 0);
+  }
+
+  // Dividendos de una posición: viven dentro de ella
+  function buildHoldingDividends(pot, holding) {
+    const box = document.createElement("div");
+    box.className = "holding-moves holding-dividends";
+    const head = document.createElement("div");
+    head.className = "list-head";
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.className = "btn btn-sm btn-outline";
+    addBtn.textContent = "Añadir dividendo";
+    addBtn.addEventListener("click", () => {
+      pot.dividends.push(normalizeDividend({
+        holdingId: holding.id,
+        year: state.viewYear,
+        month: monthKey(now.getMonth()),
+        amount: 0,
+        reinvested: false
+      }));
+      renderInvestDetail();
+    });
+    head.append(Object.assign(document.createElement("h3"), { textContent: "Dividendos" }), addBtn);
+    box.appendChild(head);
+    const mine = pot.dividends.filter((div) => div.holdingId === holding.id);
+    if (!mine.length) {
+      box.appendChild(Object.assign(document.createElement("p"), {
+        className: "empty-note",
+        textContent: "Aún no has anotado dividendos de esta posición. Si lo reinvertiste, márcalo y se suma a su ganancia."
+      }));
+      return box;
+    }
+    mine.forEach((div) => {
+      const row = document.createElement("div");
+      row.className = "holding-dividend-row";
+      const checkWrap = document.createElement("label");
+      checkWrap.className = "check";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = Boolean(div.reinvested);
+      check.addEventListener("change", () => {
+        div.reinvested = check.checked;
+        updateInvestSide(pot);
+        renderInvestDetail();
+      });
+      checkWrap.append(check, document.createTextNode("Reinvertido"));
+      row.append(
+        makeSelect(String(div.year), allYearsList().map((y) => ({ value: String(y), label: String(y) })), (value) => {
+          div.year = Number(value);
+        }),
+        makeSelect(div.month, monthOptions(), (value) => {
+          div.month = value;
+        }),
+        withPlaceholder(moneyField(div.amount, (val) => {
+          div.amount = val;
+          updateInvestSide(pot);
+        }), `Valor (${positionUnit(pot)})`),
+        checkWrap,
+        removeButton(() => {
+          pot.dividends.splice(pot.dividends.indexOf(div), 1);
+          renderInvestDetail();
+        })
+      );
+      box.appendChild(row);
+    });
+    return box;
+  }
+
   function renderBolsaHoldings(pot, container) {
+    if (!Array.isArray(pot.dividends)) pot.dividends = [];
+    // Un dividendo siempre pertenece a una posición que exista
+    if (pot.holdings.length) {
+      pot.dividends.forEach((div) => {
+        if (!pot.holdings.some((h) => h.id === div.holdingId)) div.holdingId = pot.holdings[0].id;
+      });
+    }
     const section = document.createElement("section");
     section.className = "card card-pad holdings-panel";
     const usd = pot.type === "bolsa";
@@ -2869,11 +3117,11 @@
     const addHolding = () => {
       const fresh = normalizeHolding({ kind: "etf", name: "" });
       pot.holdings.push(fresh);
+      openHolding.set(pot.id, fresh.id);
       renderInvestDetail();
-      const cards = document.querySelectorAll(".holding-card");
-      const last = cards[cards.length - 1];
+      const last = document.querySelector(".holding-card");
       if (last) {
-        last.scrollIntoView({ block: "center" });
+        last.scrollIntoView({ block: "nearest" });
         const input = last.querySelector("input[type=text]");
         if (input) input.focus({ preventScroll: true });
       }
@@ -2891,9 +3139,62 @@
       return;
     }
 
-    pot.holdings.forEach((holding, hIndex) => {
+    // Cada posición tiene su casilla (tipo y nombre); al elegirla se ve todo lo suyo
+    const selected = pot.holdings.find((h) => h.id === openHolding.get(pot.id)) || pot.holdings[0];
+    openHolding.set(pot.id, selected.id);
+    const picker = document.createElement("div");
+    picker.className = "holding-picker";
+    picker.setAttribute("role", "tablist");
+    picker.setAttribute("aria-label", "Posiciones");
+    const tiles = new Map();
+    pot.holdings.forEach((item) => {
+      const isOpen = item === selected;
+      const tile = document.createElement("button");
+      tile.type = "button";
+      tile.className = `holding-tile${isOpen ? " is-active" : ""}`;
+      tile.setAttribute("role", "tab");
+      tile.setAttribute("aria-selected", String(isOpen));
+      const nameEl = Object.assign(document.createElement("strong"), {
+        className: "holding-name",
+        textContent: item.name || "Sin nombre"
+      });
+      const gainEl = Object.assign(document.createElement("span"), { className: "holding-gain" });
+      paintGain(gainEl, holdingReturns(item, pot), pot);
+      tile.append(
+        Object.assign(document.createElement("span"), { className: "holding-kind", textContent: holdingKindLabel(item) }),
+        nameEl,
+        gainEl
+      );
+      tile.addEventListener("click", () => {
+        openHolding.set(pot.id, item.id);
+        renderInvestDetail();
+      });
+      tiles.set(item.id, { name: nameEl, gain: gainEl });
+      picker.appendChild(tile);
+    });
+    const addTile = document.createElement("button");
+    addTile.type = "button";
+    addTile.className = "holding-tile holding-tile-add";
+    addTile.append(
+      Object.assign(document.createElement("span"), { className: "holding-plus", textContent: "+" }),
+      Object.assign(document.createElement("strong"), { textContent: "Nueva posición" })
+    );
+    addTile.addEventListener("click", addHolding);
+    picker.appendChild(addTile);
+    section.appendChild(picker);
+
+    {
+      const holding = selected;
+      const hIndex = pot.holdings.indexOf(holding);
       const card = document.createElement("article");
       card.className = "holding-card";
+      const refreshReturns = () => {
+        const value = holdingReturns(holding, pot);
+        const ret = card.querySelector("[data-holding-returns]");
+        if (ret) ret.textContent = moneyInv(value, pot);
+        const tile = tiles.get(holding.id);
+        if (tile) paintGain(tile.gain, value, pot);
+      };
 
       const grid = document.createElement("div");
       grid.className = "holding-grid";
@@ -2916,6 +3217,8 @@
         }),
         makeInput(holding.name, (input) => {
           holding.name = input.value;
+          const tile = tiles.get(holding.id);
+          if (tile) tile.name.textContent = holding.name || "Sin nombre";
           updateInvestSide(pot);
         }, { type: "text", placeholder: holding.kind === "etf" ? "VOO / QQQ…" : "Nombre" })
       );
@@ -2927,8 +3230,7 @@
         moneyField(holding.invested, (val) => {
           holding.invested = val;
           updateInvestSide(pot);
-          const ret = card.querySelector("[data-holding-returns]");
-          if (ret) ret.textContent = moneyInv(holdingReturns(holding, pot), pot);
+          refreshReturns();
         })
       );
 
@@ -2939,8 +3241,7 @@
         moneyField(holding.available, (val) => {
           holding.available = val;
           updateInvestSide(pot);
-          const ret = card.querySelector("[data-holding-returns]");
-          if (ret) ret.textContent = moneyInv(holdingReturns(holding, pot), pot);
+          refreshReturns();
         })
       );
 
@@ -2951,8 +3252,7 @@
         moneyField(holding.commission, (val) => {
           holding.commission = val;
           updateInvestSide(pot);
-          const ret = card.querySelector("[data-holding-returns]");
-          if (ret) ret.textContent = moneyInv(holdingReturns(holding, pot), pot);
+          refreshReturns();
         })
       );
 
@@ -2973,6 +3273,8 @@
       grid.append(kindField, nameField, investedField, availableField, commissionField, returnsField);
       card.append(grid, removeButton(() => {
         pot.holdings.splice(hIndex, 1);
+        pot.dividends = pot.dividends.filter((div) => div.holdingId !== holding.id);
+        openHolding.delete(pot.id);
         renderInvestDetail();
       }));
 
@@ -3033,14 +3335,12 @@
             withPlaceholder(moneyField(mov.amount, (val) => {
               mov.amount = val;
               updateInvestSide(pot);
-              const ret = card.querySelector("[data-holding-returns]");
-              if (ret) ret.textContent = moneyInv(holdingReturns(holding, pot), pot);
+              refreshReturns();
             }), "Aporte"),
             withPlaceholder(moneyField(mov.commission, (val) => {
               mov.commission = val;
               updateInvestSide(pot);
-              const ret = card.querySelector("[data-holding-returns]");
-              if (ret) ret.textContent = moneyInv(holdingReturns(holding, pot), pot);
+              refreshReturns();
             }), "Comisión"),
             removeButton(() => {
               holding.movements.splice(mIndex, 1);
@@ -3051,110 +3351,9 @@
         });
       }
       card.appendChild(moves);
+      card.appendChild(buildHoldingDividends(pot, holding));
       section.appendChild(card);
-    });
-    const addBottom = document.createElement("button");
-    addBottom.type = "button";
-    addBottom.className = "btn btn-outline holding-add-bottom";
-    addBottom.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
-    addBottom.append(document.createTextNode("Nueva posición"));
-    addBottom.addEventListener("click", addHolding);
-    section.appendChild(addBottom);
-    container.appendChild(section);
-    renderDividends(pot, container);
-  }
-
-  function renderDividends(pot, container) {
-    if (!Array.isArray(pot.dividends)) pot.dividends = [];
-    const section = document.createElement("section");
-    section.className = "card card-pad dividends-panel";
-    const head = document.createElement("div");
-    head.className = "list-head";
-    const titleWrap = document.createElement("div");
-    titleWrap.append(
-      Object.assign(document.createElement("h2"), { textContent: "Dividendos" }),
-      Object.assign(document.createElement("p"), {
-        className: "faint",
-        textContent: "Lo que te pagaron tus posiciones. Si lo reinvertiste, márcalo y se suma a su ganancia."
-      })
-    );
-    const addBtn = document.createElement("button");
-    addBtn.type = "button";
-    addBtn.className = "btn btn-sm btn-outline";
-    addBtn.textContent = "Añadir dividendo";
-    addBtn.addEventListener("click", () => {
-      const first = (pot.holdings || [])[0];
-      pot.dividends.push(normalizeDividend({
-        holdingId: first ? first.id : "",
-        year: state.viewYear,
-        month: monthKey(now.getMonth()),
-        amount: 0,
-        reinvested: false
-      }));
-      renderInvestDetail();
-    });
-    head.append(titleWrap, addBtn);
-    section.appendChild(head);
-
-    if (!(pot.holdings || []).length) {
-      section.appendChild(Object.assign(document.createElement("p"), {
-        className: "empty-note",
-        textContent: "Primero agrega una posición."
-      }));
-      container.appendChild(section);
-      return;
     }
-
-    if (!pot.dividends.length) {
-      section.appendChild(Object.assign(document.createElement("p"), {
-        className: "empty-note",
-        textContent: "Aún no has anotado dividendos."
-      }));
-      container.appendChild(section);
-      return;
-    }
-
-    pot.dividends.forEach((div, index) => {
-      const row = document.createElement("div");
-      row.className = "dividend-row";
-      const holdingOpts = (pot.holdings || []).map((h) => ({
-        value: h.id,
-        label: h.name || (BOLSA_KINDS.find((k) => k.id === h.kind) || BOLSA_KINDS[0]).label
-      }));
-      const checkWrap = document.createElement("label");
-      checkWrap.className = "check";
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = Boolean(div.reinvested);
-      check.addEventListener("change", () => {
-        div.reinvested = check.checked;
-        updateInvestSide(pot);
-        renderInvestDetail();
-      });
-      checkWrap.append(check, document.createTextNode("Reinvertido"));
-      row.append(
-        makeSelect(div.holdingId, holdingOpts, (value) => {
-          div.holdingId = value;
-          updateInvestSide(pot);
-        }),
-        makeSelect(String(div.year), allYearsList().map((y) => ({ value: String(y), label: String(y) })), (value) => {
-          div.year = Number(value);
-        }),
-        makeSelect(div.month, monthOptions(), (value) => {
-          div.month = value;
-        }),
-        withPlaceholder(moneyField(div.amount, (val) => {
-          div.amount = val;
-          updateInvestSide(pot);
-        }), `Valor (${positionUnit(pot)})`),
-        checkWrap,
-        removeButton(() => {
-          pot.dividends.splice(index, 1);
-          renderInvestDetail();
-        })
-      );
-      section.appendChild(row);
-    });
     container.appendChild(section);
   }
 
@@ -3402,13 +3601,16 @@
     const p = patrimonioBreakdown(state.viewYear);
     const heroSub = [p.debts > 0 ? "Lo que tienes menos lo que debes" : "Todo lo que tienes hoy"];
     if (p.assets) heroSub.push(`incluye ${money(p.assets)} en otros bienes`);
-    metricsBox.replaceChildren(
+    // En un broker solo se ve lo invertido; cuentas, ahorros o deudas aparecen solo si ya tenía datos
+    const broker = activeIsBroker();
+    const cards = [
       metric("Patrimonio total", money(p.total), heroSub.join(" · "), "", true),
-      metric("En cuentas", money(p.accounts), "Dinero disponible en cuentas"),
-      metric("Ahorros", money(p.savings), "Lo que llevas ahorrado"),
-      metric("Inversiones", money(p.investments), "Valor actual"),
-      metric("Deudas", money(p.debts), "Lo que te falta pagar", p.debts > 0 ? "negative" : "")
-    );
+      !broker || p.accounts ? metric("En cuentas", money(p.accounts), "Dinero disponible en cuentas") : null,
+      !broker || p.savings ? metric("Ahorros", money(p.savings), "Lo que llevas ahorrado") : null,
+      metric("Inversiones", money(p.investments), broker ? "Lo que vale hoy en este broker" : "Valor actual"),
+      !broker || p.debts ? metric("Deudas", money(p.debts), "Lo que te falta pagar", p.debts > 0 ? "negative" : "") : null
+    ];
+    metricsBox.replaceChildren(...cards.filter(Boolean));
   }
 
   function renderPatrimonio() {
@@ -3421,6 +3623,7 @@
     const linked = document.createElement("section");
     linked.className = "patrimonio-linked";
     const linkedTitle = document.createElement("h3");
+    const brokerView = activeIsBroker();
     linkedTitle.textContent = "Ahorros, inversiones y deudas";
     linked.appendChild(linkedTitle);
     const linkedGrid = document.createElement("div");
@@ -3511,17 +3714,42 @@
       });
     }
 
-    linkedGrid.append(savingsPart, investPart, debtPart);
+    // Un broker solo muestra inversiones; ahorros y deudas aparecen solo si ya tenía datos
+    const parts = [];
+    if (!brokerView || savingsList.length) parts.push(savingsPart);
+    parts.push(investPart);
+    if (!brokerView || debtList.length) parts.push(debtPart);
+    if (brokerView && parts.length === 1) linkedTitle.textContent = "Inversiones";
+    linkedGrid.classList.toggle("is-single", parts.length === 1);
+    linkedGrid.append(...parts);
     linked.appendChild(linkedGrid);
     const note = document.createElement("p");
     note.className = "saving-meta";
-    note.textContent = "Ahorros e inversiones suman a tu patrimonio; las deudas lo restan. Si un ahorro ya está incluido en el saldo de una cuenta, no lo anotes dos veces.";
+    note.textContent = brokerView && parts.length === 1
+      ? "Lo que tienes invertido en este broker suma a tu patrimonio."
+      : "Ahorros e inversiones suman a tu patrimonio; las deudas lo restan. Si un ahorro ya está incluido en el saldo de una cuenta, no lo anotes dos veces.";
     linked.appendChild(note);
     box.appendChild(linked);
+
+    const allFiltered = state.accounts.filter((acc) => matchesBank(acc.bankId));
+    // Las cuentas son de los bancos; un broker solo las muestra si ya tenía alguna
+    const showAccounts = !brokerView || allFiltered.length > 0;
+    const addAccountBtn = document.getElementById("add-account");
+    if (addAccountBtn) addAccountBtn.hidden = !showAccounts;
+    const patTitle = document.getElementById("patrimonio-title");
+    const patSub = document.getElementById("patrimonio-sub");
+    if (patTitle) patTitle.textContent = showAccounts ? "Tus cuentas y bienes" : "Tu patrimonio en este broker";
+    if (patSub) {
+      patSub.textContent = showAccounts
+        ? "Registra lo que ya tenías al empezar. Ese saldo no se suma como ingreso del mes."
+        : "Aquí ves lo que tienes invertido. Las inversiones se registran en Resumen.";
+    }
 
     const assetBtn = document.getElementById("add-asset");
     if (assetBtn) assetBtn.hidden = !(state.bankFilter === "none" || state.bankFilter === "all");
     renderOtherAssets(box);
+
+    if (!showAccounts) return;
 
     const accountsHead = document.createElement("div");
     accountsHead.className = "list-head accounts-subhead";
@@ -3534,7 +3762,6 @@
     );
     box.appendChild(accountsHead);
 
-    const allFiltered = state.accounts.filter((acc) => matchesBank(acc.bankId));
     if (!allFiltered.length) {
       const p = document.createElement("p");
       p.className = "empty-note";
@@ -3559,10 +3786,10 @@
       bankField.className = "field";
       bankField.append(
         Object.assign(document.createElement("label"), { textContent: "Banco" }),
-        makeSelect(acc.bankId || "", bankOptions(true), (value) => {
+        makeSelect(acc.bankId || "", bankOptions(true, "banco", acc.bankId), (value) => {
           acc.bankId = value;
           renderPatrimonio();
-          renderBankChips();
+          syncSideContext();
         })
       );
 
@@ -3631,7 +3858,7 @@
       text.textContent = "Cada mes se anota por banco. El total de todos tus bancos lo ves en Resumen y en Factura.";
       const options = document.createElement("div");
       options.className = "chip-row";
-      [...state.banks.map((bank) => ({ id: bank.id, label: bank.name })), { id: "none", label: "Sin banco" }].forEach((option) => {
+      bankChipFilters().filter((option) => option.id !== "all").forEach((option) => {
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "chip";
@@ -3646,7 +3873,7 @@
       add.type = "button";
       add.className = "chip chip-add";
       add.textContent = "+ Agregar banco";
-      add.addEventListener("click", () => document.getElementById("btn-manage-banks").click());
+      add.addEventListener("click", () => addBankEntry("banco"));
       options.appendChild(add);
       notice.append(title, text, options);
       grid.appendChild(notice);
@@ -3680,7 +3907,7 @@
         const out = t.cashOut + t.transferOut + t.transferInvest;
         const lines = [
           ["Ingresos", money(t.income), ""],
-          ["Salidas", money(out), ""],
+          ["Egresos", money(out), ""],
           ["Te quedó", money(t.balance), t.balance >= 0 ? "positive" : "negative"]
         ];
         lines.forEach(([label, value, cls]) => {
@@ -3747,7 +3974,7 @@
     const verb = row.kind === "prestamo" ? "Préstamo" : "Pago";
     const name = `${verb} ${(debt && debt.name) || "Deuda"}${row.concept ? ` · ${row.concept}` : ""}`;
     return {
-      name: withBank ? withBankLabel(name, row.bankId || (debt && debt.bankId)) : `${name}${row.gmf ? " · con 4x1000" : ""}`,
+      name: withBank ? withBankLabel(name, row.bankId || (debt && debt.bankId)) : `${name}${gmfTag(row)}`,
       amount: row.amount
     };
   }
@@ -3777,20 +4004,10 @@
     }));
   }
 
-  function purchaseInvoiceRows(sliced, withBank) {
-    return (sliced.purchases || []).map((row) => {
-      const name = `Compra · ${row.name || "Compra"} · ${categoryById(row.category).label}`;
-      return {
-        name: withBank ? withBankLabel(name, row.bankId) : `${name}${row.gmf ? " · con 4x1000" : ""}`,
-        amount: row.amount
-      };
-    });
-  }
-
   function transferInvoiceGroups(block, sliced) {
     const active = activeBankId();
     const mine = (sliced.transfers || []).filter((row) => active === null || transferRole(row, active) !== "receive");
-    const label = (row) => `${bankName(row.fromBankId)} → ${bankName(row.toBankId)}${row.concept ? ` · ${row.concept}` : ""}${row.gmf ? " · con 4x1000" : ""}`;
+    const label = (row) => `${bankName(row.fromBankId)} → ${bankName(row.toBankId)}${row.concept ? ` · ${row.concept}` : ""}${gmfTag(row)}`;
     addInvoiceRows(block, "Transferencias entre mis bancos", mine.filter((row) => !row.investmentId).map((row) => ({
       name: label(row),
       amount: row.amount
@@ -3810,20 +4027,63 @@
         ? ` · ${categoryById(row.category).label}${n > 1 ? ` · ${n} cuotas` : ""}`
         : "";
       return {
-        name: `${verb} ${(card && card.name) || "tarjeta"}${row.concept ? ` · ${row.concept}` : ""}${extra}${row.gmf ? " · con 4x1000" : ""}`,
+        name: `${verb} ${(card && card.name) || "tarjeta"}${row.concept ? ` · ${row.concept}` : ""}${extra}${gmfTag(row)}`,
         amount: row.amount
       };
     }));
     addInvoiceRows(block, "Transferencias y retiros", (sliced.outflows || []).map((row) => ({
-      name: `${row.kind === "retiro" ? "Retiro en cajero" : "Transferencia"}${row.concept ? ` · ${row.concept}` : ""}${row.gmf ? " · con 4x1000" : ""}`,
+      name: `${row.kind === "retiro" ? "Retiro en cajero" : "Transferencia"}${row.concept ? ` · ${row.concept}` : ""}${gmfTag(row)}`,
       amount: row.amount
     })));
+  }
+
+  // Periodo de la factura: vacío = todo el año; con meses marcados = solo esos meses
+  const invoicePick = new Set();
+
+  function renderInvoiceScope() {
+    const box = document.getElementById("invoice-scope-chips");
+    if (!box) return;
+    box.replaceChildren();
+    const chip = (label, active, onClick, title) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `chip${active ? " is-active" : ""}`;
+      button.setAttribute("aria-pressed", String(active));
+      if (title) button.title = title;
+      button.textContent = label;
+      button.addEventListener("click", onClick);
+      box.appendChild(button);
+    };
+    chip("Todo el año", invoicePick.size === 0, () => {
+      invoicePick.clear();
+      renderInvoice();
+    }, "Factura de los doce meses, con patrimonio");
+    MONTHS.forEach((name, index) => {
+      const key = monthKey(index);
+      chip(name.slice(0, 3), invoicePick.has(key), () => {
+        if (invoicePick.has(key)) invoicePick.delete(key);
+        else invoicePick.add(key);
+        renderInvoice();
+      }, `${name}: toca para sumar o quitar este mes`);
+    });
+    const hint = document.getElementById("invoice-scope-hint");
+    if (hint) {
+      hint.textContent = invoicePick.size === 0
+        ? "Toda la factura del año. Toca uno o varios meses para ver solo esos."
+        : invoicePick.size === 1
+          ? "Solo un mes. Suma otros meses si quieres compararlos."
+          : `${invoicePick.size} meses elegidos.`;
+    }
   }
 
   function renderInvoice() {
     const box = document.getElementById("invoice");
     box.replaceChildren();
-    const totals = yearTotals(state.viewYear);
+    renderInvoiceScope();
+    const pickedKeys = MONTHS.map((name, index) => monthKey(index)).filter((key) => invoicePick.has(key));
+    const partial = pickedKeys.length > 0;
+    const pickedNames = pickedKeys.map((key) => MONTHS[Number(key) - 1]);
+    const totals = yearTotals(state.viewYear, partial ? pickedKeys : null);
     const allBanks = state.bankFilter === "all";
     const patrimonio = patrimonioBreakdown(state.viewYear, allBanks);
     const carry = carryInTotals(state.viewYear);
@@ -3840,7 +4100,13 @@
     const left = document.createElement("div");
     left.append(
       Object.assign(document.createElement("div"), { className: "brand-line", textContent: "Norte · Flujo personal" }),
-      Object.assign(document.createElement("h2"), { textContent: `Factura ${state.viewYear}` }),
+      Object.assign(document.createElement("h2"), {
+        textContent: !partial
+          ? `Factura ${state.viewYear}`
+          : pickedKeys.length === 1
+            ? `Factura de ${pickedNames[0]} ${state.viewYear}`
+            : `Factura ${state.viewYear} · ${pickedNames.join(", ")}`
+      }),
       Object.assign(document.createElement("p"), {
         textContent: state.profile.name
           ? `A nombre de ${state.profile.name} · ${filterLabel}`
@@ -3850,90 +4116,93 @@
     const right = document.createElement("div");
     right.className = "invoice-stamp";
     const stamp = document.createElement("p");
-    stamp.textContent = "Patrimonio total";
+    stamp.textContent = partial ? "Te quedó en el periodo" : "Patrimonio total";
     const big = document.createElement("strong");
-    big.textContent = money(patrimonio.total);
+    big.textContent = money(partial ? totals.balance : patrimonio.total);
     right.append(stamp, big);
     head.append(left, right);
     box.appendChild(head);
 
-    const byBankSection = document.createElement("section");
-    byBankSection.className = "invoice-month";
-    byBankSection.appendChild(Object.assign(document.createElement("h3"), {
-      textContent: allBanks ? "Patrimonio por banco" : `Patrimonio · ${filterLabel}`
-    }));
-    const bankIds = allBanks
-      ? [...new Set([
-        ...state.accounts.map((a) => a.bankId || ""),
-        ...state.savings.map((s) => s.bankId || ""),
-        ...state.investments.map((s) => s.bankId || ""),
-        ...state.debts.map((d) => d.bankId || ""),
-        ...state.cards.map((c) => c.bankId || "")
-      ])]
-      : [state.bankFilter === "none" ? "" : state.bankFilter];
-    bankIds.forEach((bankId) => {
-      if (!allBanks && !matchesBank(bankId)) return;
-      const accountsSum = state.accounts
-        .filter((a) => (a.bankId || "") === bankId && Number(a.openingYear) <= state.viewYear)
-        .reduce((s, a) => s + (Number(a.openingBalance) || 0), 0);
-      const savingsSum = state.savings
-        .filter((s) => (s.bankId || "") === bankId)
-        .reduce((s, pot) => s + potTotal("saving", pot.id), 0);
-      const investSum = state.investments
-        .filter((s) => (s.bankId || "") === bankId)
-        .reduce((s, pot) => s + investmentWealthCop(pot), 0);
-      const debtSum = state.debts
-        .filter((d) => (d.bankId || "") === bankId)
-        .reduce((s, debt) => s + debtBalance(debt, state.viewYear), 0)
-        + state.cards
-          .filter((c) => (c.bankId || "") === bankId)
-          .reduce((s, card) => s + cardBalance(card, state.viewYear), 0);
-      const total = accountsSum + savingsSum + investSum - debtSum;
-      if (!total && !debtSum) return;
-      addInvoiceRows(byBankSection, bankName(bankId), [
-        { name: "Cuentas", amount: accountsSum },
-        { name: "Ahorros", amount: savingsSum },
-        { name: "Inversiones", amount: investSum },
-        { name: "Deudas", amount: -debtSum },
-        { name: "Subtotal banco", amount: total }
-      ].filter((row) => row.amount !== 0 || row.name === "Subtotal banco"));
-    });
-    if (includeLooseAssets(allBanks)) {
-      const assetRows = state.assets
-        .filter((asset) => Number(asset.value))
-        .map((asset) => {
-          const kind = (ASSET_KINDS.find((item) => item.id === asset.kind) || ASSET_KINDS[ASSET_KINDS.length - 1]).label;
-          const name = (asset.name || "").trim();
-          return {
-            name: name ? `Otro patrimonio - ${kind} · ${name}` : `Otro patrimonio - ${kind}`,
-            amount: Number(asset.value) || 0
-          };
-        });
-      if (assetRows.length) addInvoiceRows(byBankSection, "Sin banco", assetRows);
-    }
-    box.appendChild(byBankSection);
+    if (!partial) {
+      const byBankSection = document.createElement("section");
+      byBankSection.className = "invoice-month";
+      byBankSection.appendChild(Object.assign(document.createElement("h3"), {
+        textContent: allBanks ? "Patrimonio por banco" : `Patrimonio · ${filterLabel}`
+      }));
+      const bankIds = allBanks
+        ? [...new Set([
+          ...state.accounts.map((a) => a.bankId || ""),
+          ...state.savings.map((s) => s.bankId || ""),
+          ...state.investments.map((s) => s.bankId || ""),
+          ...state.debts.map((d) => d.bankId || ""),
+          ...state.cards.map((c) => c.bankId || "")
+        ])]
+        : [state.bankFilter === "none" ? "" : state.bankFilter];
+      bankIds.forEach((bankId) => {
+        if (!allBanks && !matchesBank(bankId)) return;
+        const accountsSum = state.accounts
+          .filter((a) => (a.bankId || "") === bankId && Number(a.openingYear) <= state.viewYear)
+          .reduce((s, a) => s + (Number(a.openingBalance) || 0), 0);
+        const savingsSum = state.savings
+          .filter((s) => (s.bankId || "") === bankId)
+          .reduce((s, pot) => s + potTotal("saving", pot.id), 0);
+        const investSum = state.investments
+          .filter((s) => (s.bankId || "") === bankId)
+          .reduce((s, pot) => s + investmentWealthCop(pot), 0);
+        const debtSum = state.debts
+          .filter((d) => (d.bankId || "") === bankId)
+          .reduce((s, debt) => s + debtBalance(debt, state.viewYear), 0)
+          + state.cards
+            .filter((c) => (c.bankId || "") === bankId)
+            .reduce((s, card) => s + cardBalance(card, state.viewYear), 0);
+        const total = accountsSum + savingsSum + investSum - debtSum;
+        if (!total && !debtSum) return;
+        addInvoiceRows(byBankSection, bankName(bankId), [
+          { name: "Cuentas", amount: accountsSum },
+          { name: "Ahorros", amount: savingsSum },
+          { name: "Inversiones", amount: investSum },
+          { name: "Deudas", amount: -debtSum },
+          { name: "Subtotal banco", amount: total }
+        ].filter((row) => row.amount !== 0 || row.name === "Subtotal banco"));
+      });
+      if (includeLooseAssets(allBanks)) {
+        const assetRows = state.assets
+          .filter((asset) => Number(asset.value))
+          .map((asset) => {
+            const kind = (ASSET_KINDS.find((item) => item.id === asset.kind) || ASSET_KINDS[ASSET_KINDS.length - 1]).label;
+            const name = (asset.name || "").trim();
+            return {
+              name: name ? `Otro patrimonio - ${kind} · ${name}` : `Otro patrimonio - ${kind}`,
+              amount: Number(asset.value) || 0
+            };
+          });
+        if (assetRows.length) addInvoiceRows(byBankSection, "Sin banco", assetRows);
+      }
+      box.appendChild(byBankSection);
 
-    if (carry.opening > 0 || carry.priorFlow > 0) {
-      const preamble = document.createElement("section");
-      preamble.className = "invoice-month";
-      preamble.appendChild(Object.assign(document.createElement("h3"), { textContent: "Con lo que empezaste" }));
-      if (carry.opening > 0) {
-        addInvoiceRows(preamble, "Lo que ya tenías", [
-          { name: "En ahorros", amount: carry.savingsInitial },
-          { name: "En inversiones", amount: carry.investmentsInitial }
-        ].filter((row) => row.amount !== 0));
+      if (carry.opening > 0 || carry.priorFlow > 0) {
+        const preamble = document.createElement("section");
+        preamble.className = "invoice-month";
+        preamble.appendChild(Object.assign(document.createElement("h3"), { textContent: "Con lo que empezaste" }));
+        if (carry.opening > 0) {
+          addInvoiceRows(preamble, "Lo que ya tenías", [
+            { name: "En ahorros", amount: carry.savingsInitial },
+            { name: "En inversiones", amount: carry.investmentsInitial }
+          ].filter((row) => row.amount !== 0));
+        }
+        if (carry.priorFlow > 0) {
+          addInvoiceRows(preamble, "Traes de años anteriores", [
+            { name: "Aportes a ahorros", amount: carry.savings },
+            { name: "Aportes a inversiones", amount: carry.investments }
+          ].filter((row) => row.amount !== 0));
+        }
+        box.appendChild(preamble);
       }
-      if (carry.priorFlow > 0) {
-        addInvoiceRows(preamble, "Traes de años anteriores", [
-          { name: "Aportes a ahorros", amount: carry.savings },
-          { name: "Aportes a inversiones", amount: carry.investments }
-        ].filter((row) => row.amount !== 0));
-      }
-      box.appendChild(preamble);
     }
 
     let any = false;
     MONTHS.forEach((name, index) => {
+      if (partial && !invoicePick.has(monthKey(index))) return;
       const entry = getMonth(state.viewYear, monthKey(index), false);
       const sliced = monthViewEntry(entry || emptyMonth());
       if (!monthHasData(sliced) && !(sliced.transfers || []).length) return;
@@ -3948,13 +4217,6 @@
           amount: row.amount
         })),
         ...receivedInvoiceRows(sliced)
-      ]);
-      addInvoiceRows(block, "Gastos", [
-        ...(sliced.expenses || []).map((row) => ({
-          name: withBankLabel(`${row.name || "Gasto"} · ${categoryById(row.category).label}`, row.bankId),
-          amount: row.amount
-        })),
-        ...purchaseInvoiceRows(sliced, true)
       ]);
       extraInvoiceGroups(block, sliced);
       addInvoiceRows(block, "Deudas", (sliced.debts || []).map((row) => debtInvoiceRow(row, true)));
@@ -3985,10 +4247,12 @@
       box.appendChild(block);
     });
 
-    if (!any && patrimonio.total <= 0) {
+    if (!any && (partial || patrimonio.total <= 0)) {
       box.appendChild(Object.assign(document.createElement("p"), {
         className: "invoice-empty",
-        textContent: "Aún no hay movimientos este año. Empieza por Patrimonio o por la pestaña Movimientos."
+        textContent: partial
+          ? "No hay movimientos en los meses que elegiste."
+          : "Aún no hay movimientos este año. Empieza por Patrimonio o por la pestaña Movimientos."
       }));
       return;
     }
@@ -4002,19 +4266,22 @@
     const hasDebts = debtsAll.length > 0 || cardsAll.length > 0;
     const foot = document.createElement("section");
     foot.className = "invoice-foot";
+    const period = partial ? "en el periodo" : "en el año";
     [
-      ["Ingresos del año", totals.income],
-      ["Gastos del año", totals.egresos],
-      ["Ahorraste en el año", totals.ahorros],
-      ["Invertiste en el año", totals.inversiones],
-      ...(debtsAll.length ? [["Pagaste a deudas en el año", totals.debtPay]] : []),
-      ...(cardsAll.length ? [["Pagaste a tarjetas en el año", totals.cardPay]] : []),
-      ...(totals.outflow > 0 ? [["Transferencias y retiros en el año", totals.outflow]] : []),
-      ["Te quedó libre en el año", totals.balance],
-      ["Total en ahorros", savingsStock],
-      ["Total en inversiones", investStock],
-      ...(hasDebts ? [["Total que debes", debtStock]] : []),
-      ["Patrimonio total", patrimonio.total]
+      [partial ? "Ingresos del periodo" : "Ingresos del año", totals.income],
+      ...(totals.cardBuy > 0 ? [[`Compras con tarjeta ${period}`, totals.cardBuy]] : []),
+      [`Ahorraste ${period}`, totals.ahorros],
+      [`Invertiste ${period}`, totals.inversiones],
+      ...(debtsAll.length ? [[`Pagaste a deudas ${period}`, totals.debtPay]] : []),
+      ...(cardsAll.length ? [[`Pagaste a tarjetas ${period}`, totals.cardPay]] : []),
+      ...(totals.outflow > 0 ? [[`Transferencias y retiros ${period}`, totals.outflow]] : []),
+      [`Te quedó libre ${period}`, totals.balance],
+      ...(partial ? [] : [
+        ["Total en ahorros", savingsStock],
+        ["Total en inversiones", investStock],
+        ...(hasDebts ? [["Total que debes", debtStock]] : []),
+        ["Patrimonio total", patrimonio.total]
+      ])
     ].forEach(([label, value]) => {
       const row = document.createElement("div");
       row.className = "invoice-row total";
@@ -4043,7 +4310,9 @@
     if (!rows.length && !received.length) {
       box.appendChild(Object.assign(document.createElement("p"), {
         className: "empty-note",
-        textContent: "Aún no hay ingresos este mes."
+        textContent: activeIsBroker()
+          ? "Aún no hay ingresos este mes. Lo que llegue de tus otros bancos aparece aquí solo."
+          : "Aún no hay ingresos este mes."
       }));
       return;
     }
@@ -4075,56 +4344,6 @@
     });
   }
 
-  function renderExpenses() {
-    const box = document.getElementById("expense-rows");
-    const entry = currentMonth();
-    const rows = filterMonthRows(entry.expenses);
-    box.replaceChildren();
-    if (monthRequiresBank()) {
-      box.appendChild(Object.assign(document.createElement("p"), {
-        className: "empty-note",
-        textContent: "Elige un banco para anotar gastos."
-      }));
-      return;
-    }
-    const linked = linkedSpendRows(entry);
-    if (!rows.length && !linked.length) {
-      box.appendChild(Object.assign(document.createElement("p"), {
-        className: "empty-note",
-        textContent: "Aún no hay gastos este mes."
-      }));
-      return;
-    }
-    rows.forEach((row) => {
-      const index = entry.expenses.indexOf(row);
-      const wrap = document.createElement("div");
-      wrap.className = "row expense";
-      const categories = CATEGORIES.filter((category) => category.id !== "deudas" || row.category === "deudas");
-      const select = makeSelect(categoryById(row.category).id, categories.map((category) => ({
-        value: category.id,
-        label: category.label
-      })), (value) => {
-        row.category = value;
-        renderMonthTotals();
-      });
-      wrap.append(
-        makeInput(row.name, (input) => { row.name = input.value; }, { type: "text", placeholder: "Concepto" }),
-        select,
-        moneyField(row.amount, (val) => {
-          row.amount = val;
-          renderMonthTotals();
-        }),
-        rowEnd(row, removeButton(() => {
-          entry.expenses.splice(index, 1);
-          renderExpenses();
-          renderMonthTotals();
-        }))
-      );
-      box.appendChild(wrap);
-    });
-    linked.forEach((node) => box.appendChild(node));
-  }
-
   function linkedRow(title, detail, amount, tag) {
     const row = document.createElement("div");
     row.className = "auto-row";
@@ -4144,29 +4363,6 @@
     return (entry.transfers || []).filter((row) =>
       transferRole(row, active) === "receive" && Math.abs(Number(row.amount) || 0) > 0
     );
-  }
-
-  // Compras y compras con tarjeta: se anotan en su sección y aquí solo se acumulan por tipo de gasto
-  function linkedSpendRows(entry) {
-    const out = [];
-    const plural = (n) => `${n} ${n === 1 ? "compra" : "compras"}`;
-    const group = (rows, source) => {
-      const totals = new Map();
-      rows.forEach((row) => {
-        const category = categoryById(row.category);
-        const item = totals.get(category.id) || { label: category.label, amount: 0, count: 0 };
-        item.amount += Number(row.amount) || 0;
-        item.count += 1;
-        totals.set(category.id, item);
-      });
-      CATEGORIES.forEach((category) => {
-        const item = totals.get(category.id);
-        if (item) out.push(linkedRow(item.label, `Desde ${source} · ${plural(item.count)}`, item.amount));
-      });
-    };
-    group(filterMonthRows(entry.purchases), "Compras");
-    group(filterMonthRows(entry.cardRows).filter((row) => row.kind === "compra"), "Tarjetas");
-    return out;
   }
 
   function emptyCreate(box, text, buttonLabel, onClick) {
@@ -4441,12 +4637,12 @@
           row.investmentId = value;
           renderMonthTotals();
         })),
-        role === "receive"
+        ...(GMF_ENABLED ? [role === "receive"
           ? Object.assign(fieldWrap("4x1000", Object.assign(document.createElement("p"), {
             className: "faint gmf-none",
             textContent: "No aplica aquí: lo paga el banco que envía."
           })), { className: "field gmf-field" })
-          : Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })
+          : Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })] : [])
       );
       const body = document.createElement("div");
       body.className = "transfer-body";
@@ -4467,57 +4663,6 @@
   const categoryOptions = () => CATEGORIES
     .filter((category) => category.id !== "deudas")
     .map((category) => ({ value: category.id, label: category.label }));
-
-  function renderPurchases() {
-    const box = document.getElementById("purchase-rows");
-    const hint = document.getElementById("purchase-hint");
-    const totalEl = document.getElementById("purchase-total");
-    if (!box) return;
-    const entry = currentMonth();
-    box.replaceChildren();
-    if (monthRequiresBank()) {
-      if (hint) hint.textContent = "Elige un banco para anotar compras.";
-      if (totalEl) totalEl.textContent = money(0);
-      return;
-    }
-    if (hint) hint.textContent = "";
-    const rows = filterMonthRows(entry.purchases);
-    if (!rows.length) {
-      box.appendChild(Object.assign(document.createElement("p"), {
-        className: "empty-note",
-        textContent: "Aún no hay compras este mes. Cada una aparece en Gastos con el tipo que elijas."
-      }));
-    }
-    rows.forEach((row) => {
-      const index = entry.purchases.indexOf(row);
-      const wrap = document.createElement("div");
-      wrap.className = "row contrib-rich purchase";
-      wrap.append(
-        makeInput(row.name, (input) => { row.name = input.value; }, { type: "text", placeholder: "Qué compraste (ej. café)" }),
-        makeSelect(categoryById(row.category).id, categoryOptions(), (value) => {
-          row.category = value;
-          renderExpenses();
-          renderMonthTotals();
-        }),
-        moneyField(row.amount, (val) => {
-          row.amount = val;
-          renderExpenses();
-          renderMonthTotals();
-        }),
-        makeInput(row.note || "", (input) => {
-          row.note = input.value;
-        }, { type: "text", placeholder: "Detalle o lugar (opcional)" }),
-        rowEnd(row, removeButton(() => {
-          entry.purchases.splice(index, 1);
-          renderPurchases();
-          renderExpenses();
-          renderMonthTotals();
-        }))
-      );
-      box.appendChild(wrap);
-    });
-    if (totalEl) totalEl.textContent = money(sumList(filterMonthRows(entry.purchases)));
-  }
 
   function renderOutflows() {
     const box = document.getElementById("outflow-rows");
@@ -4562,7 +4707,7 @@
         fieldWrap(retiro ? "Dónde" : "A quién o a dónde", makeInput(row.concept || "", (input) => {
           row.concept = input.value;
         }, { type: "text", placeholder: retiro ? "Cajero o motivo" : "Persona, comercio u otro banco" })),
-        Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })
+        ...(GMF_ENABLED ? [Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })] : [])
       );
       const body = document.createElement("div");
       body.className = "transfer-body";
@@ -4639,12 +4784,10 @@
           row.kind = value;
           if (value === "compra") row.gmf = false;
           renderCardRows();
-          renderExpenses();
           renderMonthTotals();
         })),
         fieldWrap(compra ? "Valor de la compra" : "Valor del pago", moneyField(row.amount, (val) => {
           row.amount = val;
-          renderExpenses();
           renderMonthTotals();
         }))
       );
@@ -4661,18 +4804,15 @@
         grid.append(
           fieldWrap("Tipo de gasto", makeSelect(categoryById(row.category).id, categoryOptions(), (value) => {
             row.category = value;
-            renderExpenses();
             renderMonthTotals();
           })),
           fieldWrap("Cuotas", makeInput(row.installments, (input) => {
             const parsed = Math.round(Number.parseFloat(input.value));
             row.installments = Number.isFinite(parsed) ? Math.min(60, Math.max(1, parsed)) : 1;
             paintCuota();
-            renderExpenses();
           }, { type: "number", min: "1", max: "60", step: "1", inputmode: "numeric", placeholder: "1" })),
           fieldWrap("Detalle", makeInput(row.concept || "", (input) => {
             row.concept = input.value;
-            renderExpenses();
           }, { type: "text", placeholder: "Qué compraste" }))
         );
         const body = document.createElement("div");
@@ -4684,7 +4824,7 @@
           fieldWrap("Detalle", makeInput(row.concept || "", (input) => {
             row.concept = input.value;
           }, { type: "text", placeholder: "Ej. cuota de marzo" })),
-          Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })
+          ...(GMF_ENABLED ? [Object.assign(fieldWrap("4x1000", gmfToggle(row)), { className: "field gmf-field" })] : [])
         );
         const body = document.createElement("div");
         body.className = "transfer-body";
@@ -4694,7 +4834,6 @@
       wrap.appendChild(removeButton(() => {
         entry.cardRows.splice(index, 1);
         renderCardRows();
-        renderExpenses();
         renderMonthTotals();
       }));
       box.appendChild(wrap);
@@ -4714,7 +4853,6 @@
     const sliced = monthViewEntry(entry);
     const t = monthTotals(sliced);
     document.getElementById("income-total").textContent = money(t.income);
-    document.getElementById("expense-total").textContent = money(t.expense);
     const debtTotal = document.getElementById("debt-total");
     if (debtTotal) debtTotal.textContent = money(t.debtPay);
     document.getElementById("contrib-total").textContent = money(t.contrib);
@@ -4723,36 +4861,40 @@
     if (transferTotal) transferTotal.textContent = money(t.transferOut + t.transferInvest);
     const outflowTotal = document.getElementById("outflow-total");
     if (outflowTotal) outflowTotal.textContent = money(t.outflow);
-    const purchaseTotal = document.getElementById("purchase-total");
-    if (purchaseTotal) purchaseTotal.textContent = money(sumList(sliced.purchases));
     const cardTotal = document.getElementById("card-total");
     if (cardTotal) cardTotal.textContent = money(t.cardPay);
     const bankLabel = monthRequiresBank() ? "Todos los bancos" : bankName(activeBankId());
     const slices = expenseSlices(spendRows(sliced), t.aportes, t.invest, t.debtPay, t.outflow, t.transferInvest);
-    const gmf = gmfForRows(entry);
-    const gmfMetric = metric("Calculadora de 4x1000", money(gmf.counted), gmfNoteText());
-    gmfMetric.classList.add("metric-gmf");
-    gmfMetric.insertBefore(
-      Object.assign(document.createElement("p"), { className: "metric-tax", textContent: `Cálculo de impuesto: ${money(gmf.tax)}` }),
-      gmfMetric.querySelector(".sub")
-    );
-    document.getElementById("month-metrics").replaceChildren(
+    const onlyBroker = activeIsBroker();
+    const metrics = [
       metric("Te quedó este mes", money(t.balance), bankLabel, t.balance >= 0 ? "positive" : "negative", true),
       metric("Ingresos", money(t.income), "Lo que entró"),
-      metric("Gastos", money(t.expense), "Lo que gastaste"),
-      metric("Deudas", money(t.debtPay), t.debtNew ? `Te prestaron ${money(t.debtNew)}` : "Lo que pagaste"),
-      metric("Ahorraste", money(t.contrib), t.retiros ? `Sacaste ${money(t.retiros)}` : "Neto del mes"),
-      metric("Tarjetas de crédito", money(t.cardPay), t.cardBuy ? `Pagaste · compraste ${money(t.cardBuy)}` : "Lo que pagaste a tus tarjetas"),
-      metric("Transferencias y retiros", money(t.outflow), "A terceros y en cajeros"),
+      metric("Egresos", money(t.cashOut + t.transferOut + t.transferInvest), "Lo que salió de tus bancos"),
+      // En un broker solo se ven inversiones y movimientos entre mis bancos (y lo demás si ya tenía datos)
+      ...(onlyBroker && !(t.debtPay || t.debtNew) ? [] : [metric("Deudas", money(t.debtPay), t.debtNew ? `Te prestaron ${money(t.debtNew)}` : "Lo que pagaste")]),
+      ...(onlyBroker && !(t.contrib || t.retiros) ? [] : [metric("Ahorraste", money(t.contrib), t.retiros ? `Sacaste ${money(t.retiros)}` : "Neto del mes")]),
+      ...(onlyBroker && !(t.cardPay || t.cardBuy) ? [] : [metric("Tarjetas de crédito", money(t.cardPay), t.cardBuy ? `Pagaste · compraste ${money(t.cardBuy)}` : "Lo que pagaste a tus tarjetas")]),
+      ...(onlyBroker && !t.outflow ? [] : [metric("Transferencias y retiros", money(t.outflow), "A terceros y en cajeros")]),
       metric("Entre mis bancos", money(t.transferOut), transferNote(t)),
-      metric("Invertiste", money(t.invest), "En tus inversiones"),
-      gmfMetric
-    );
+      metric("Invertiste", money(t.invest), "En tus inversiones")
+    ];
+    if (GMF_ENABLED) {
+      const gmf = gmfForRows(entry);
+      const gmfMetric = metric("Calculadora de 4x1000", money(gmf.counted), gmfNoteText());
+      gmfMetric.classList.add("metric-gmf");
+      gmfMetric.insertBefore(
+        Object.assign(document.createElement("p"), { className: "metric-tax", textContent: `Cálculo de impuesto: ${money(gmf.tax)}` }),
+        gmfMetric.querySelector(".sub")
+      );
+      metrics.push(gmfMetric);
+    }
+    document.getElementById("month-metrics").replaceChildren(...metrics);
     NorteCharts.breakdown(document.getElementById("month-donut"), slices, {
       format: money,
       totalLabel: "Salió este mes",
-      empty: "Anota gastos o aportes para ver en qué se fue el dinero."
+      empty: "Anota egresos para ver en qué se fue el dinero."
     });
+    renderEgresos(t, sliced);
   }
 
   function openMonthInvoice(year, month) {
@@ -4762,7 +4904,6 @@
     const entry = normalizeMonth(getMonth(year, month, false) || emptyMonth());
     const sliced = monthViewEntry(entry);
     const t = monthTotals(sliced);
-    const gmf = gmfForRows(entry);
     const title = `${MONTHS[Number(month) - 1]} ${year} · ${bankName(activeBankId())}`;
     box.replaceChildren();
     const head = document.createElement("div");
@@ -4781,20 +4922,13 @@
       })),
       ...receivedInvoiceRows(sliced)
     ]);
-    addInvoiceRows(block, "Gastos", [
-      ...(sliced.expenses || []).map((row) => ({
-        name: `${row.name || "Gasto"}${row.gmf ? " · con 4x1000" : ""}`,
-        amount: row.amount
-      })),
-      ...purchaseInvoiceRows(sliced, false)
-    ]);
     extraInvoiceGroups(block, sliced);
     addInvoiceRows(block, "Deudas", (sliced.debts || []).map((row) => debtInvoiceRow(row, false)));
     addInvoiceRows(block, "Ahorros", (sliced.contributions || []).map((row) => {
       const pot = state.savings.find((item) => item.id === row.savingId);
       const verb = row.kind === "retiro" ? "Retiro" : "Aporte";
       return {
-        name: `${verb} ${(pot && pot.name) || "Ahorro"}${row.concept ? ` · ${row.concept}` : ""}${row.gmf ? " · con 4x1000" : ""}`,
+        name: `${verb} ${(pot && pot.name) || "Ahorro"}${row.concept ? ` · ${row.concept}` : ""}${gmfTag(row)}`,
         amount: contribSigned(row)
       };
     }));
@@ -4802,25 +4936,28 @@
     addInvoiceRows(block, "Inversiones", (sliced.investments || []).map((row) => {
       const pot = state.investments.find((item) => item.id === row.investmentId);
       return {
-        name: `${(pot && pot.name) || "Inversión"}${row.concept ? ` · ${row.concept}` : ""}${row.gmf ? " · con 4x1000" : ""}`,
+        name: `${(pot && pot.name) || "Inversión"}${row.concept ? ` · ${row.concept}` : ""}${gmfTag(row)}`,
         amount: row.amount
       };
     }));
     const foot = document.createElement("section");
     foot.className = "invoice-foot";
     const summary = [{ label: "Te quedó este mes", text: money(t.balance), total: true }];
-    if (gmf.banks.length > 1) {
-      gmf.banks.forEach((bank) => {
-        summary.push({
-          label: `4x1000 · ${bankName(bank.bankId)}`,
-          text: `${money(bank.counted)} · impuesto ${money(bank.tax)}`,
-          total: false
+    if (GMF_ENABLED) {
+      const gmf = gmfForRows(entry);
+      if (gmf.banks.length > 1) {
+        gmf.banks.forEach((bank) => {
+          summary.push({
+            label: `4x1000 · ${bankName(bank.bankId)}`,
+            text: `${money(bank.counted)} · impuesto ${money(bank.tax)}`,
+            total: false
+          });
         });
-      });
-    } else {
-      summary.push({ label: "Movimientos con 4x1000", text: money(gmf.counted), total: false });
+      } else {
+        summary.push({ label: "Movimientos con 4x1000", text: money(gmf.counted), total: false });
+      }
+      summary.push({ label: "Impuesto 4x1000 pagado", text: money(gmf.tax), total: true });
     }
-    summary.push({ label: "Impuesto 4x1000 pagado", text: money(gmf.tax), total: true });
     summary.forEach((item) => {
       const row = document.createElement("div");
       row.className = item.total ? "invoice-row total" : "invoice-row";
@@ -4830,10 +4967,12 @@
       );
       foot.appendChild(row);
     });
-    const note = document.createElement("p");
-    note.className = "saving-meta";
-    note.textContent = gmfNoteText();
-    foot.appendChild(note);
+    if (GMF_ENABLED) {
+      const note = document.createElement("p");
+      note.className = "saving-meta";
+      note.textContent = gmfNoteText();
+      foot.appendChild(note);
+    }
     box.append(block, foot);
     if (typeof dialog.showModal === "function") dialog.showModal();
   }
@@ -4845,18 +4984,86 @@
     openMonth(year, monthKey(index % 12));
   }
 
+  // Egresos del mes: un rectángulo para elegir el tipo y, debajo, solo la lista de ese tipo.
+  const EGRESO_TYPES = [
+    { id: "card", label: "Tarjetas de crédito" },
+    { id: "outflow", label: "Transferencias y retiros" },
+    { id: "transfer", label: "Entre mis bancos" },
+    { id: "debt", label: "Deudas" },
+    { id: "saving", label: "Ahorros" },
+    { id: "invest", label: "Inversiones" }
+  ];
+  let egresoType = "card";
+
+  function renderEgresos(t, sliced, focusActive) {
+    const picker = document.getElementById("egreso-picker");
+    if (!picker) return;
+    const active = activeBankId();
+    const stats = {
+      card: { amount: t.cardPay, count: (sliced.cardRows || []).length },
+      outflow: { amount: t.outflow, count: (sliced.outflows || []).length },
+      transfer: {
+        amount: t.transferOut + t.transferInvest,
+        count: (sliced.transfers || []).filter((row) => active === null || transferRole(row, active) !== "receive").length
+      },
+      debt: { amount: t.debtPay, count: (sliced.debts || []).length },
+      saving: { amount: t.contrib, count: (sliced.contributions || []).length },
+      invest: { amount: t.invest, count: (sliced.investments || []).length }
+    };
+    // En un broker solo hay inversiones y movimientos entre mis bancos.
+    // Si ese broker ya tenía datos de otro tipo, su casilla sigue visible para no perderlos de vista.
+    const broker = activeIsBroker();
+    const visible = EGRESO_TYPES.filter((type) => !broker || type.id === "transfer" || type.id === "invest" || stats[type.id].count > 0);
+    if (!visible.some((type) => type.id === egresoType)) {
+      const preferred = broker ? visible.find((type) => type.id === "invest") : null;
+      egresoType = (preferred || visible[0]).id;
+    }
+    picker.replaceChildren();
+    visible.forEach((type) => {
+      const stat = stats[type.id];
+      const selected = type.id === egresoType;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = `egreso-tile${selected ? " is-active" : ""}${stat.count ? " has-rows" : ""}`;
+      button.setAttribute("role", "tab");
+      button.setAttribute("aria-selected", String(selected));
+      button.setAttribute("aria-controls", `egreso-panel-${type.id}`);
+      button.dataset.egreso = type.id;
+      button.append(
+        Object.assign(document.createElement("span"), { className: "egreso-name", textContent: type.label }),
+        Object.assign(document.createElement("strong"), { className: "egreso-amount", textContent: money(stat.amount) }),
+        Object.assign(document.createElement("span"), {
+          className: "egreso-count",
+          textContent: stat.count ? `${stat.count} ${stat.count === 1 ? "movimiento" : "movimientos"}` : "Sin movimientos"
+        })
+      );
+      button.addEventListener("click", () => {
+        egresoType = type.id;
+        renderEgresos(t, sliced, true);
+      });
+      picker.appendChild(button);
+    });
+    EGRESO_TYPES.forEach((type) => {
+      const panel = document.getElementById(`egreso-panel-${type.id}`);
+      if (panel) panel.hidden = type.id !== egresoType;
+    });
+    const total = document.getElementById("egreso-total");
+    if (total) total.textContent = money(t.cashOut + t.transferOut + t.transferInvest);
+    if (focusActive) {
+      const current = picker.querySelector(".egreso-tile.is-active");
+      if (current) current.focus();
+    }
+  }
+
   function renderMonthBankChips() {
     const box = document.getElementById("month-bank-chips");
     if (!box) return;
     box.replaceChildren();
-    [
-      { id: "all", label: "Todos" },
-      ...state.banks.map((bank) => ({ id: bank.id, label: bank.name })),
-      { id: "none", label: "Sin banco" }
-    ].forEach((filter) => {
+    bankChipFilters().forEach((filter) => {
       const button = document.createElement("button");
       button.type = "button";
-      button.className = `chip${state.bankFilter === filter.id ? " is-active" : ""}`;
+      button.className = `chip${filter.broker ? " chip-broker" : ""}${state.bankFilter === filter.id ? " is-active" : ""}`;
+      if (filter.broker) button.title = "Broker";
       button.textContent = filter.label;
       button.addEventListener("click", () => {
         state.bankFilter = filter.id;
@@ -4882,15 +5089,13 @@
       notesInput.value = (entry.notesByBank && entry.notesByBank[active]) || "";
     }
     const locked = monthRequiresBank();
-    ["add-income", "add-expense", "add-purchase", "add-card-row", "add-debt-row", "add-contrib", "add-outflow", "add-placement", "add-transfer"].forEach((id) => {
+    ["add-income", "add-card-row", "add-debt-row", "add-contrib", "add-outflow", "add-placement", "add-transfer"].forEach((id) => {
       const btn = document.getElementById(id);
       if (btn) btn.disabled = locked;
     });
     const banner = document.getElementById("month-bank-banner");
     if (banner) banner.hidden = !locked;
     renderIncomes();
-    renderExpenses();
-    renderPurchases();
     renderCardRows();
     renderDebtRows();
     renderContribs();
@@ -4958,6 +5163,11 @@
       state.savings = Array.isArray(data.savings) ? data.savings.map(normalizeSaving) : [];
       state.investments = Array.isArray(data.investments) ? data.investments.map(normalizeInvestment) : [];
       state.years = data.years;
+      Object.values(state.years).forEach((year) => {
+        Object.keys((year && year.months) || {}).forEach((key) => {
+          year.months[key] = normalizeMonth(year.months[key]);
+        });
+      });
       state.openMonth = null;
       state.openInvestId = null;
       state.expandedDebtId = null;
@@ -4992,12 +5202,18 @@
         }
       };
     }
+    Object.values(state.years).forEach((year) => {
+      Object.keys((year && year.months) || {}).forEach((key) => {
+        year.months[key] = normalizeMonth(year.months[key]);
+      });
+    });
     render();
   }
 
   function loadExample() {
     const bank1 = uid();
     const bank2 = uid();
+    const broker1 = uid();
     const a = uid();
     const b = uid();
     const c = uid();
@@ -5016,8 +5232,9 @@
     state.bankFilter = "all";
     state.usdRate = 4200;
     state.banks = [
-      { id: bank1, name: "Bancolombia" },
-      { id: bank2, name: "Nequi" }
+      { id: bank1, name: "Bancolombia", kind: "banco" },
+      { id: bank2, name: "Nequi", kind: "banco" },
+      { id: broker1, name: "Mi broker", kind: "broker" }
     ];
     state.accounts = [
       {
@@ -5059,7 +5276,7 @@
         id: c,
         name: "Broker bolsa",
         type: "bolsa",
-        bankId: bank1,
+        bankId: broker1,
         openYear: Number(year),
         openMonth: "01",
         holdings: [
@@ -5147,10 +5364,6 @@
             notes: "Arranque de año.",
             notesByBank: {},
             incomes: [{ id: uid(), name: "Salario", amount: 4800000, bankId: bank1 }],
-            expenses: [
-              { id: uid(), name: "Arriendo", category: "vivienda", amount: 1600000, bankId: bank1, gmf: true },
-              { id: uid(), name: "Mercado", category: "alimentacion", amount: 820000, bankId: bank1 }
-            ],
             debts: [
               { id: uid(), debtId: card, kind: "pago", amount: 600000, concept: "Cuota de enero", bankId: bank1, gmf: true },
               { id: uid(), debtId: loan, kind: "pago", amount: 450000, concept: "", bankId: bank1 }
@@ -5170,26 +5383,21 @@
                 gmf: true
               }
             ],
-            purchases: [
-              { id: uid(), name: "Café", category: "ocio", amount: 12000, note: "Con Laura", bankId: bank1, gmf: false },
-              { id: uid(), name: "Cine", category: "ocio", amount: 46000, note: "", bankId: bank1, gmf: true }
-            ],
             outflows: [
+              { id: uid(), kind: "transferencia", amount: 1600000, concept: "Arriendo", bankId: bank1, gmf: true },
               { id: uid(), kind: "retiro", amount: 200000, concept: "Cajero del centro", bankId: bank1, gmf: true },
               { id: uid(), kind: "transferencia", amount: 150000, concept: "Mamá", bankId: bank1, gmf: true }
             ],
             cardRows: [
-              { id: uid(), cardId: visa, kind: "compra", amount: 1200000, concept: "Audífonos", category: "otros", installments: 6, bankId: bank1, gmf: false }
+              { id: uid(), cardId: visa, kind: "compra", amount: 1200000, concept: "Audífonos", category: "otros", installments: 6, bankId: bank1, gmf: false },
+              { id: uid(), cardId: visa, kind: "compra", amount: 820000, concept: "Mercado", category: "alimentacion", installments: 1, bankId: bank1, gmf: false },
+              { id: uid(), cardId: visa, kind: "compra", amount: 58000, concept: "Café y cine", category: "ocio", installments: 1, bankId: bank1, gmf: false }
             ]
           },
           "02": {
             notes: "",
             notesByBank: {},
             incomes: [{ id: uid(), name: "Salario", amount: 4800000, bankId: bank1 }],
-            expenses: [
-              { id: uid(), name: "Arriendo", category: "vivienda", amount: 1600000, bankId: bank1, gmf: true },
-              { id: uid(), name: "Mercado", category: "alimentacion", amount: 790000, bankId: bank1 }
-            ],
             debts: [
               { id: uid(), debtId: card, kind: "pago", amount: 600000, concept: "Cuota de febrero", bankId: bank1, gmf: true },
               { id: uid(), debtId: loan, kind: "pago", amount: 450000, concept: "", bankId: bank1 }
@@ -5201,13 +5409,15 @@
               { id: uid(), investmentId: e, amount: 150000, concept: "", bankId: bank2 }
             ],
             transfers: [
-              { id: uid(), fromBankId: bank1, toBankId: bank2, amount: 300000, concept: "Pasar para el mes", investmentId: "", gmf: true }
+              { id: uid(), fromBankId: bank1, toBankId: bank2, amount: 300000, concept: "Pasar para el mes", investmentId: "", gmf: true },
+              { id: uid(), fromBankId: bank1, toBankId: broker1, amount: 400000, concept: "Para comprar ETF", investmentId: c, gmf: false }
             ],
-            purchases: [
-              { id: uid(), name: "Domicilio", category: "alimentacion", amount: 38000, note: "", bankId: bank1, gmf: false }
+            outflows: [
+              { id: uid(), kind: "transferencia", amount: 1600000, concept: "Arriendo", bankId: bank1, gmf: true }
             ],
-            outflows: [],
             cardRows: [
+              { id: uid(), cardId: visa, kind: "compra", amount: 790000, concept: "Mercado", category: "alimentacion", installments: 1, bankId: bank1, gmf: false },
+              { id: uid(), cardId: visa, kind: "compra", amount: 38000, concept: "Domicilio", category: "alimentacion", installments: 1, bankId: bank1, gmf: false },
               { id: uid(), cardId: visa, kind: "pago", amount: 400000, concept: "Cuota de febrero", category: "otros", installments: 1, bankId: bank1, gmf: true }
             ]
           }
@@ -5249,19 +5459,9 @@
   document.querySelectorAll("#onboarding [data-go]").forEach((button) => {
     button.addEventListener("click", () => {
       const go = button.dataset.go;
-      if (go === "banks") document.getElementById("btn-manage-banks").click();
+      if (go === "banks") addBankEntry("banco");
       else setTab(go);
     });
-  });
-  document.getElementById("year-prev").addEventListener("click", () => {
-    state.viewYear -= 1;
-    ensureYear(state.viewYear);
-    render();
-  });
-  document.getElementById("year-next").addEventListener("click", () => {
-    state.viewYear += 1;
-    ensureYear(state.viewYear);
-    render();
   });
   nameInput.addEventListener("input", () => { state.profile.name = nameInput.value; });
   notesInput.addEventListener("input", () => {
@@ -5275,20 +5475,180 @@
     if (!entry.notesByBank) entry.notesByBank = {};
     entry.notesByBank[active] = notesInput.value;
   });
-  document.getElementById("btn-manage-banks").addEventListener("click", () => {
-    state.banks.push({ id: uid(), name: "Nuevo banco" });
+  // Crea un banco o un broker nuevo y abre la ventana para ponerle nombre
+  function addBankEntry(kind) {
+    state.banks.push(normalizeBank({ kind, name: kind === "broker" ? "Nuevo broker" : "Nuevo banco" }));
     renderBanksModal();
-    renderBankChips();
-    banksModal.showModal();
-    focusLastBank();
-  });
-  document.getElementById("add-bank").addEventListener("click", () => {
-    state.banks.push({ id: uid(), name: "Nuevo banco" });
-    renderBanksModal();
-    renderBankChips();
-    focusLastBank();
-  });
+    syncSideContext();
+    if (!banksModal.open) banksModal.showModal();
+    focusLastBank(kind);
+  }
+  document.getElementById("add-bank").addEventListener("click", () => addBankEntry("banco"));
+  document.getElementById("add-broker").addEventListener("click", () => addBankEntry("broker"));
   banksModal.addEventListener("close", () => render());
+  function openBanksModal() {
+    renderBanksModal();
+    if (!banksModal.open) banksModal.showModal();
+  }
+
+  // ---- Años: agregar cualquiera (también uno que ya pasó) o eliminar uno ya agregado ----
+  const yearsModal = document.getElementById("years-modal");
+  const YEAR_MIN = 1990;
+  const YEAR_MAX = 2100;
+  let yearToDelete = null;
+
+  function yearRowCount(year) {
+    const data = state.years[String(year)];
+    if (!data) return 0;
+    return Object.values(data.months || {}).filter((entry) =>
+      ["incomes", "debts", "contributions", "investments", "transfers", "outflows", "cardRows"].some((field) => (entry[field] || []).length)
+    ).length;
+  }
+
+  function showYearError(message) {
+    const box = document.getElementById("year-error");
+    if (!box) return;
+    box.textContent = message || "";
+    box.hidden = !message;
+  }
+
+  function addYear(raw) {
+    const year = Number.parseInt(raw, 10);
+    if (!Number.isInteger(year) || year < YEAR_MIN || year > YEAR_MAX) {
+      showYearError(`Escribe un año entre ${YEAR_MIN} y ${YEAR_MAX}.`);
+      return false;
+    }
+    if (userYears().includes(year)) {
+      showYearError(`El ${year} ya está agregado.`);
+      return false;
+    }
+    showYearError("");
+    ensureYear(year);
+    yearToDelete = null;
+    renderYearsModal();
+    syncSideContext();
+    Norte.toast(`Agregaste el ${year}.`);
+    return true;
+  }
+
+  function deleteYear(year) {
+    const years = userYears();
+    if (years.length <= 1) return;
+    const rest = years.filter((item) => item !== year);
+    if (state.viewYear === year) {
+      state.viewYear = rest.reduce((best, item) => (Math.abs(item - year) < Math.abs(best - year) ? item : best), rest[0]);
+      ensureYear(state.viewYear);
+    }
+    delete state.years[String(year)];
+    if (state.openMonth && state.openMonth.year === year) {
+      state.openMonth = null;
+      state.tab = "meses";
+      if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+    }
+    yearToDelete = null;
+    renderYearsModal();
+    render();
+    Norte.toast(`Eliminaste el ${year}.`);
+  }
+
+  function renderYearsModal() {
+    const box = document.getElementById("years-list");
+    if (!box) return;
+    box.replaceChildren();
+    const years = userYears();
+    years.forEach((year) => {
+      const rows = yearRowCount(year);
+      const card = document.createElement("article");
+      card.className = "saving-card year-card";
+      const info = document.createElement("div");
+      info.className = "year-info";
+      const title = document.createElement("strong");
+      title.textContent = String(year);
+      if (year === state.viewYear) {
+        title.appendChild(Object.assign(document.createElement("span"), { className: "badge", textContent: "Estás viendo" }));
+      }
+      info.append(
+        title,
+        Object.assign(document.createElement("span"), {
+          className: "faint",
+          textContent: rows ? `${rows} ${rows === 1 ? "mes con movimientos" : "meses con movimientos"}` : "Sin movimientos"
+        })
+      );
+      const actions = document.createElement("div");
+      actions.className = "year-actions";
+      if (year !== state.viewYear) {
+        const view = document.createElement("button");
+        view.type = "button";
+        view.className = "btn btn-sm btn-outline";
+        view.textContent = "Ver";
+        view.addEventListener("click", () => {
+          yearsModal.close();
+          selectYear(year);
+        });
+        actions.appendChild(view);
+      }
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-sm btn-ghost year-delete";
+      if (years.length <= 1) {
+        remove.disabled = true;
+        remove.textContent = "Eliminar";
+        remove.title = "Debe quedar al menos un año";
+      } else if (yearToDelete === year) {
+        remove.classList.add("is-confirm");
+        remove.textContent = rows ? `Confirmar: se borran ${rows} ${rows === 1 ? "mes" : "meses"}` : "Confirmar";
+        remove.addEventListener("click", () => deleteYear(year));
+      } else {
+        remove.textContent = "Eliminar";
+        remove.addEventListener("click", () => {
+          if (!rows) {
+            deleteYear(year);
+            return;
+          }
+          yearToDelete = year;
+          renderYearsModal();
+        });
+      }
+      actions.appendChild(remove);
+      card.append(info, actions);
+      if (yearToDelete === year && years.length > 1) {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "btn btn-sm btn-ghost";
+        cancel.textContent = "Cancelar";
+        cancel.addEventListener("click", () => {
+          yearToDelete = null;
+          renderYearsModal();
+        });
+        actions.appendChild(cancel);
+      }
+      box.appendChild(card);
+    });
+  }
+
+  function openYearsModal() {
+    yearToDelete = null;
+    showYearError("");
+    const input = document.getElementById("year-new");
+    if (input) input.value = "";
+    renderYearsModal();
+    if (!yearsModal.open) yearsModal.showModal();
+  }
+
+  document.getElementById("year-add-btn").addEventListener("click", () => {
+    const input = document.getElementById("year-new");
+    if (addYear(input.value)) input.value = "";
+    input.focus();
+  });
+  document.getElementById("year-new").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    document.getElementById("year-add-btn").click();
+  });
+  yearsModal.addEventListener("close", () => {
+    yearToDelete = null;
+    render();
+  });
 
   const POT_COPY = {
     saving: {
@@ -5412,7 +5772,6 @@
     } else if (kind === "card") {
       entry.cardRows.push({ id: uid(), cardId: potId, kind: "compra", amount: 0, concept: "", category: "otros", installments: 1, bankId, gmf: false });
       renderCardRows();
-      renderExpenses();
     } else {
       entry.debts.push({ id: uid(), debtId: potId, kind: "pago", amount: 0, concept: "", bankId, gmf: false });
       renderDebtRows();
@@ -5451,8 +5810,8 @@
     potPending.done = null;
   });
 
-  function focusLastBank() {
-    const inputs = document.querySelectorAll("#banks-list input");
+  function focusLastBank(kind) {
+    const inputs = document.querySelectorAll(kind === "broker" ? "#brokers-list input" : "#banks-list input");
     const last = inputs[inputs.length - 1];
     if (!last) return;
     last.focus();
@@ -5464,10 +5823,11 @@
       id: uid(),
       name: "Nuevo ahorro",
       target: 0,
-      bankId: defaultBankId(),
+      bankId: defaultBankId(true),
       initialAmount: 0
     });
-    renderSavings();
+    overviewSection = "savings";
+    render();
   });
   document.getElementById("add-invest").addEventListener("click", () => {
     const pot = normalizeInvestment({
@@ -5485,15 +5845,17 @@
     openInvest(pot.id);
   });
   document.getElementById("add-debt").addEventListener("click", () => {
-    const debt = normalizeDebt({ name: "Nueva deuda", bankId: defaultBankId(), initialAmount: 0 });
+    const debt = normalizeDebt({ name: "Nueva deuda", bankId: defaultBankId(true), initialAmount: 0 });
     state.debts.push(debt);
     state.expandedDebtId = debt.id;
+    overviewSection = "debts";
     render();
   });
   document.getElementById("add-card").addEventListener("click", () => {
-    const card = normalizeCard({ name: "Nueva tarjeta", bankId: defaultBankId() });
+    const card = normalizeCard({ name: "Nueva tarjeta", bankId: defaultBankId(true) });
     state.cards.push(card);
     state.expandedCardId = card.id;
+    overviewSection = "cards";
     render();
   });
   document.getElementById("toggle-cards-layout").addEventListener("click", () => {
@@ -5515,10 +5877,6 @@
     state.flowChartsOpen = !state.flowChartsOpen;
     syncFlowCharts(true);
   });
-  document.getElementById("toggle-invest-layout").addEventListener("click", () => {
-    state.investLayout = state.investLayout === "compact" ? "full" : "compact";
-    renderInvestments();
-  });
   document.getElementById("btn-month-invoice").addEventListener("click", () => {
     if (!state.openMonth) return;
     if (monthRequiresBank()) {
@@ -5537,7 +5895,7 @@
     state.accounts.push(normalizeAccount({
       id: uid(),
       name: "Nueva cuenta",
-      bankId: defaultBankId(),
+      bankId: defaultBankId(true),
       type: "ahorros",
       openingBalance: 0,
       openingYear: state.viewYear,
@@ -5584,23 +5942,6 @@
     }
     currentMonth().incomes.push({ id: uid(), name: "", amount: 0, bankId: activeBankId() });
     renderIncomes();
-  });
-  document.getElementById("add-expense").addEventListener("click", () => {
-    if (monthRequiresBank()) {
-      Norte.toast("Selecciona un banco antes de anotar el mes.", "error");
-      return;
-    }
-    currentMonth().expenses.push({ id: uid(), name: "", category: "otros", amount: 0, bankId: activeBankId() });
-    renderExpenses();
-  });
-  document.getElementById("add-purchase").addEventListener("click", () => {
-    if (monthRequiresBank()) {
-      Norte.toast("Selecciona un banco antes de anotar el mes.", "error");
-      return;
-    }
-    currentMonth().purchases.push({ id: uid(), name: "", category: "ocio", amount: 0, note: "", bankId: activeBankId(), gmf: false });
-    renderPurchases();
-    renderExpenses();
   });
   document.getElementById("add-outflow").addEventListener("click", () => {
     if (monthRequiresBank()) {

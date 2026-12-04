@@ -41,7 +41,7 @@
               <span class="nav-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 10h18"/><path d="M7 15h4"/></svg></span>
               <span><strong>Créditos</strong><small>Cuota, intereses y abonos a capital</small></span>
             </a>
-            <a class="nav-item" href="../4x1000/index.html">
+            <a class="nav-item" href="../4x1000/index.html" data-feature="4x1000" hidden>
               <span class="nav-item-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/></svg></span>
               <span><strong>4x1000</strong><small>Lo que te cobra el banco al mover dinero</small></span>
             </a>
@@ -103,36 +103,10 @@
             Cargar ejemplo
           </button>
         </div>
-        <div class="toolbar-context">
-          <div class="context-block">
-            <div class="context-title">
-              <span class="context-label">Año</span>
-            </div>
-            <div class="context-items">
-              <div class="year-nav">
-                <button class="btn btn-sm btn-icon" type="button" id="year-prev" aria-label="Año anterior">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>
-                </button>
-                <strong id="year-label">2026</strong>
-                <button class="btn btn-sm btn-icon" type="button" id="year-next" aria-label="Año siguiente">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-                </button>
-              </div>
-              <div class="chip-row" id="year-chips"></div>
-            </div>
-          </div>
-          <div class="context-block">
-            <div class="context-title">
-              <span class="context-label">Banco</span>
-              <button class="context-add" type="button" id="btn-manage-banks" aria-label="Agregar banco" title="Agregar banco">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              </button>
-            </div>
-            <div class="context-items">
-              <div class="chip-row" id="bank-chips" aria-label="Filtrar por banco"></div>
-            </div>
-          </div>
-        </div>
+        <p class="toolbar-note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+          <span>Para agregar o editar años, bancos y brokers, usa el menú de la izquierda, en «Estás viendo».</span>
+        </p>
       </section>
 
       <section class="card card-pad onboarding" id="onboarding" hidden>
@@ -163,7 +137,7 @@
             <span class="step-num">3</span>
             <div>
               <strong>Anota cada mes</strong>
-              <p>Ingresos, gastos, deudas, ahorros e inversiones.</p>
+              <p>Ingresos, egresos, deudas, ahorros e inversiones.</p>
             </div>
             <button class="btn btn-sm btn-outline" type="button" data-go="meses">Ir a Movimientos</button>
           </li>
@@ -209,83 +183,94 @@
             <div class="list-head">
               <div>
                 <h2>En qué se fue el dinero</h2>
-                <p>Tus gastos y aportes del año.</p>
+                <p>Tus egresos y aportes del año.</p>
               </div>
             </div>
             <div class="chart" id="year-donut"></div>
           </article>
         </div>
 
-        <section class="card card-pad">
+        <section class="card card-pad overview-card" id="overview-card">
           <div class="list-head">
             <div>
-              <h2>Deudas</h2>
-              <p>Créditos y préstamos. Anota los pagos de cada mes y verás cuánto te falta.</p>
-            </div>
-            <div class="head-actions">
-              <button class="btn btn-sm btn-ghost" type="button" id="toggle-debts-layout">Vista completa</button>
-              <button class="btn btn-sm btn-primary" type="button" id="add-debt">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Nueva deuda
-              </button>
+              <h2>Lo que debes y lo que tienes</h2>
+              <p>Elige qué quieres ver: deudas, tarjetas, ahorros o inversiones.</p>
             </div>
           </div>
-          <div class="item-list" id="debts-list"></div>
-          <div class="list-total" id="debts-total" hidden></div>
-        </section>
+          <div class="egreso-picker overview-picker" id="overview-picker" role="tablist" aria-label="Deudas, tarjetas, ahorros e inversiones"></div>
+          <div class="egreso-panels">
+            <div class="egreso-panel overview-panel" id="overview-panel-debts" role="tabpanel" aria-label="Deudas">
+              <div class="list-head">
+                <div>
+                  <h3>Deudas</h3>
+                  <p>Créditos y préstamos. Anota los pagos de cada mes y verás cuánto te falta.</p>
+                </div>
+                <div class="head-actions">
+                  <button class="btn btn-sm btn-ghost" type="button" id="toggle-debts-layout">Vista completa</button>
+                  <button class="btn btn-sm btn-primary" type="button" id="add-debt">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Nueva deuda
+                  </button>
+                </div>
+              </div>
+              <div class="item-list" id="debts-list"></div>
+              <div class="list-total" id="debts-total" hidden></div>
+            </div>
 
-        <section class="card card-pad">
-          <div class="list-head">
-            <div>
-              <h2>Tarjetas de crédito</h2>
-              <p>Tus tarjetas con sus compras en cuotas y pagos. Verás cuánto debes y cuánto cupo te queda.</p>
+            <div class="egreso-panel overview-panel" id="overview-panel-cards" role="tabpanel" aria-label="Tarjetas de crédito">
+              <div class="list-head">
+                <div>
+                  <h3>Tarjetas de crédito</h3>
+                  <p>Tus tarjetas con sus compras en cuotas y pagos. Verás cuánto debes y cuánto cupo te queda.</p>
+                </div>
+                <div class="head-actions">
+                  <button class="btn btn-sm btn-ghost" type="button" id="toggle-cards-layout">Vista completa</button>
+                  <button class="btn btn-sm btn-primary" type="button" id="add-card">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Nueva tarjeta
+                  </button>
+                </div>
+              </div>
+              <div class="item-list" id="cards-list"></div>
+              <div class="list-total" id="cards-total" hidden></div>
             </div>
-            <div class="head-actions">
-              <button class="btn btn-sm btn-ghost" type="button" id="toggle-cards-layout">Vista completa</button>
-              <button class="btn btn-sm btn-primary" type="button" id="add-card">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Nueva tarjeta
-              </button>
-            </div>
-          </div>
-          <div class="item-list" id="cards-list"></div>
-          <div class="list-total" id="cards-total" hidden></div>
-        </section>
 
-        <section class="card card-pad">
-          <div class="list-head">
-            <div>
-              <h2>Ahorros</h2>
-              <p>Dinero que guardas para una meta. Pasa de un año al siguiente.</p>
+            <div class="egreso-panel overview-panel" id="overview-panel-savings" role="tabpanel" aria-label="Ahorros">
+              <div class="list-head">
+                <div>
+                  <h3>Ahorros</h3>
+                  <p>Dinero que guardas para una meta. Pasa de un año al siguiente.</p>
+                </div>
+                <div class="head-actions">
+                  <button class="btn btn-sm btn-ghost" type="button" id="toggle-savings-layout">Vista completa</button>
+                  <button class="btn btn-sm btn-primary" type="button" id="add-saving">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Nuevo ahorro
+                  </button>
+                </div>
+              </div>
+              <div class="item-list" id="savings-list"></div>
+              <div class="list-total" id="savings-total" hidden></div>
             </div>
-            <div class="head-actions">
-              <button class="btn btn-sm btn-ghost" type="button" id="toggle-savings-layout">Vista completa</button>
-              <button class="btn btn-sm btn-primary" type="button" id="add-saving">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Nuevo ahorro
-              </button>
-            </div>
-          </div>
-          <div class="item-list" id="savings-list"></div>
-          <div class="list-total" id="savings-total" hidden></div>
-        </section>
 
-        <section class="card card-pad">
-          <div class="list-head">
-            <div>
-              <h2>Inversiones</h2>
-              <p>CDT, cuentas de alta rentabilidad, bolsa y más. Abre cada una para ver el detalle.</p>
-            </div>
-            <div class="head-actions">
-              <button class="btn btn-sm btn-ghost" type="button" id="toggle-invest-layout">Vista completa</button>
-              <button class="btn btn-sm btn-primary" type="button" id="add-invest">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Nueva inversión
-              </button>
+            <div class="egreso-panel overview-panel" id="overview-panel-invest" role="tabpanel" aria-label="Inversiones">
+              <div class="list-head">
+                <div>
+                  <h3>Inversiones</h3>
+                  <p>CDT, cuentas de alta rentabilidad, bolsa y más. Elige una para ver su resumen y ábrela para el detalle.</p>
+                </div>
+                <div class="head-actions">
+                  <button class="btn btn-sm btn-primary" type="button" id="add-invest">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Nueva inversión
+                  </button>
+                </div>
+              </div>
+              <div class="holding-picker invest-picker" id="invest-picker" role="tablist" aria-label="Tus inversiones"></div>
+              <div class="item-list" id="invest-list"></div>
+              <div id="invest-portfolio" hidden></div>
             </div>
           </div>
-          <div class="item-list" id="invest-list"></div>
-          <div id="invest-portfolio" hidden></div>
         </section>
       </div>
 
@@ -306,8 +291,8 @@
         <section class="card card-pad">
           <div class="list-head">
             <div>
-              <h2>Tus cuentas y bienes</h2>
-              <p>Registra lo que ya tenías al empezar. Ese saldo no se suma como ingreso del mes.</p>
+              <h2 id="patrimonio-title">Tus cuentas y bienes</h2>
+              <p id="patrimonio-sub">Registra lo que ya tenías al empezar. Ese saldo no se suma como ingreso del mes.</p>
             </div>
             <div class="head-actions">
               <button class="btn btn-sm btn-outline" type="button" id="add-asset" hidden>
@@ -325,6 +310,11 @@
       </div>
 
       <div class="panel" id="panel-factura" hidden>
+        <div class="card invoice-scope" id="invoice-scope">
+          <span class="context-label">Periodo</span>
+          <div class="chip-row" id="invoice-scope-chips" aria-label="Periodo de la factura"></div>
+          <p class="section-hint" id="invoice-scope-hint"></p>
+        </div>
         <div class="invoice-actions">
           <button class="btn btn-sm btn-outline" type="button" id="btn-print-invoice">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>
@@ -383,6 +373,18 @@
           <section class="card card-pad">
             <div class="list-head">
               <div>
+                <h2><label for="month-notes">Notas</label></h2>
+                <p>Recordatorios, metas o pendientes de este mes.</p>
+              </div>
+            </div>
+            <div class="field">
+              <textarea id="month-notes" placeholder="Metas, recordatorios, pendientes…"></textarea>
+            </div>
+          </section>
+
+          <section class="card card-pad">
+            <div class="list-head">
+              <div>
                 <h2>Ingresos</h2>
                 <p>Salario, ventas, pagos que recibiste.</p>
               </div>
@@ -398,164 +400,125 @@
             </div>
           </section>
 
-          <section class="card card-pad">
+          <section class="card card-pad egresos-card" id="egresos-card">
             <div class="list-head">
               <div>
-                <h2>Gastos</h2>
-                <p>Gastos del mes: arriendo, mercado, servicios… Las compras y las compras con tarjeta aparecen aquí solas.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-expense">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <div class="rows" id="expense-rows"></div>
-            <div class="list-total">
-              <span>Total de gastos</span>
-              <strong id="expense-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Compras</h2>
-                <p>Cada compra queda en Gastos con el tipo que elijas: café, mercado, ropa…</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-purchase">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <p class="section-hint" id="purchase-hint"></p>
-            <div class="rows" id="purchase-rows"></div>
-            <div class="list-total">
-              <span>Compras del mes</span>
-              <strong id="purchase-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Tarjetas de crédito</h2>
-                <p>Compras en cuotas y pagos de tus tarjetas. La compra cuenta como gasto; el dinero sale cuando pagas.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-card-row">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <p class="section-hint" id="card-hint"></p>
-            <div class="rows" id="card-rows"></div>
-            <div class="list-total">
-              <span>Pagaste a tarjetas</span>
-              <strong id="card-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Deudas</h2>
-                <p>Pagos a tarjetas o créditos, o dinero nuevo que te prestaron.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-debt-row">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <p class="section-hint" id="debt-hint"></p>
-            <div class="rows" id="debt-rows"></div>
-            <div class="list-total">
-              <span>Pagaste a deudas</span>
-              <strong id="debt-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Ahorros</h2>
-                <p>Lo que guardas en tus ahorros o sacas de ellos.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-contrib">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <p class="section-hint" id="contrib-hint"></p>
-            <div class="rows" id="contrib-rows"></div>
-            <div class="list-total">
-              <span>Ahorraste este mes</span>
-              <strong id="contrib-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Transferencias y retiros</h2>
-                <p>Dinero que envías a otras personas, comercios o bancos que no son tuyos, y retiros en cajero.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-outflow">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <div class="rows" id="outflow-rows"></div>
-            <div class="list-total">
-              <span>Salió por transferencias y retiros</span>
-              <strong id="outflow-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Transferencias entre mis bancos</h2>
-                <p>Dinero que pasas de un banco tuyo a otro. En el banco que lo recibe cuenta como ingreso.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-transfer">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <div class="rows" id="transfer-rows"></div>
-            <div class="list-total">
-              <span>Enviaste a tus otros bancos</span>
-              <strong id="transfer-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2>Inversiones</h2>
-                <p>Dinero que pones en tus inversiones de este banco.</p>
-              </div>
-              <button class="btn btn-sm btn-outline" type="button" id="add-placement">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-                Agregar
-              </button>
-            </div>
-            <p class="section-hint" id="invest-hint"></p>
-            <div class="rows" id="placement-rows"></div>
-            <div class="list-total">
-              <span>Invertiste este mes</span>
-              <strong id="placement-total">$0</strong>
-            </div>
-          </section>
-
-          <section class="card card-pad">
-            <div class="list-head">
-              <div>
-                <h2><label for="month-notes">Notas</label></h2>
-                <p>Recordatorios, metas o pendientes de este mes.</p>
+                <h2>Egresos</h2>
+                <p>Elige qué tipo de egreso quieres anotar.</p>
               </div>
             </div>
-            <div class="field">
-              <textarea id="month-notes" placeholder="Metas, recordatorios, pendientes…"></textarea>
+            <div class="egreso-picker" id="egreso-picker" role="tablist" aria-label="Tipo de egreso"></div>
+            <div class="egreso-panels">
+              <div class="egreso-panel" id="egreso-panel-card" role="tabpanel" aria-label="Tarjetas de crédito">
+                <div class="list-head">
+                  <div>
+                    <h3>Tarjetas de crédito</h3>
+                    <p>Compras en cuotas y pagos de tus tarjetas. El dinero sale cuando pagas la tarjeta.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-card-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <p class="section-hint" id="card-hint"></p>
+                <div class="rows" id="card-rows"></div>
+                <div class="list-total">
+                  <span>Pagaste a tarjetas</span>
+                  <strong id="card-total">$0</strong>
+                </div>
+              </div>
+              <div class="egreso-panel" id="egreso-panel-outflow" role="tabpanel" aria-label="Transferencias y retiros">
+                <div class="list-head">
+                  <div>
+                    <h3>Transferencias y retiros</h3>
+                    <p>Dinero que envías a otras personas, comercios o bancos que no son tuyos, y retiros en cajero.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-outflow">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <div class="rows" id="outflow-rows"></div>
+                <div class="list-total">
+                  <span>Salió por transferencias y retiros</span>
+                  <strong id="outflow-total">$0</strong>
+                </div>
+              </div>
+              <div class="egreso-panel" id="egreso-panel-transfer" role="tabpanel" aria-label="Transferencias entre mis bancos">
+                <div class="list-head">
+                  <div>
+                    <h3>Transferencias entre mis bancos</h3>
+                    <p>Dinero que pasas de un banco tuyo a otro. En el banco que lo recibe cuenta como ingreso.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-transfer">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <div class="rows" id="transfer-rows"></div>
+                <div class="list-total">
+                  <span>Enviaste a tus otros bancos</span>
+                  <strong id="transfer-total">$0</strong>
+                </div>
+              </div>
+              <div class="egreso-panel" id="egreso-panel-debt" role="tabpanel" aria-label="Deudas">
+                <div class="list-head">
+                  <div>
+                    <h3>Deudas</h3>
+                    <p>Pagos a tarjetas o créditos, o dinero nuevo que te prestaron.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-debt-row">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <p class="section-hint" id="debt-hint"></p>
+                <div class="rows" id="debt-rows"></div>
+                <div class="list-total">
+                  <span>Pagaste a deudas</span>
+                  <strong id="debt-total">$0</strong>
+                </div>
+              </div>
+              <div class="egreso-panel" id="egreso-panel-saving" role="tabpanel" aria-label="Ahorros">
+                <div class="list-head">
+                  <div>
+                    <h3>Ahorros</h3>
+                    <p>Lo que guardas en tus ahorros o sacas de ellos.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-contrib">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <p class="section-hint" id="contrib-hint"></p>
+                <div class="rows" id="contrib-rows"></div>
+                <div class="list-total">
+                  <span>Ahorraste este mes</span>
+                  <strong id="contrib-total">$0</strong>
+                </div>
+              </div>
+              <div class="egreso-panel" id="egreso-panel-invest" role="tabpanel" aria-label="Inversiones">
+                <div class="list-head">
+                  <div>
+                    <h3>Inversiones</h3>
+                    <p>Dinero que pones en tus inversiones de este banco.</p>
+                  </div>
+                  <button class="btn btn-sm btn-outline" type="button" id="add-placement">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                    Agregar
+                  </button>
+                </div>
+                <p class="section-hint" id="invest-hint"></p>
+                <div class="rows" id="placement-rows"></div>
+                <div class="list-total">
+                  <span>Invertiste este mes</span>
+                  <strong id="placement-total">$0</strong>
+                </div>
+              </div>
+            </div>
+            <div class="list-total egreso-total">
+              <span>Total de egresos del mes</span>
+              <strong id="egreso-total">$0</strong>
             </div>
           </section>
         </div>
@@ -566,7 +529,7 @@
             <div class="list-head">
               <div>
                 <h2>En qué se fue el dinero</h2>
-                <p>Gastos y aportes de este mes.</p>
+                <p>Egresos y aportes de este mes.</p>
               </div>
             </div>
             <div class="chart" id="month-donut"></div>
@@ -672,20 +635,69 @@
     </form>
   </dialog>
 
+  <dialog class="modal" id="years-modal" aria-labelledby="years-title">
+    <form method="dialog" class="modal-card">
+      <div class="list-head modal-head">
+        <div>
+          <h2 id="years-title">Tus años</h2>
+          <p>Agrega cualquier año, incluso uno que ya pasó, o elimina los que no necesites.</p>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="year-add">
+          <div class="field">
+            <label for="year-new">Agregar un año</label>
+            <input id="year-new" type="number" min="1990" max="2100" step="1" inputmode="numeric" placeholder="Ej. 2024">
+          </div>
+          <button class="btn btn-outline" type="button" id="year-add-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            Agregar año
+          </button>
+        </div>
+        <p class="faint year-error" id="year-error" role="alert" hidden></p>
+        <div class="item-list" id="years-list"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-primary" value="close">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="modal" id="banks-modal" aria-labelledby="banks-title">
     <form method="dialog" class="modal-card">
       <div class="list-head modal-head">
         <div>
-          <h2 id="banks-title">Tus bancos</h2>
-          <p>Donde tienes cuentas, ahorros o inversiones. Te sirven para filtrar y para anotar cada mes.</p>
+          <h2 id="banks-title">Tus bancos y brokers</h2>
+          <p>Ordénalos por separado. Puedes pasar un banco a broker (o al revés) sin perder ningún dato.</p>
         </div>
-        <button class="btn btn-sm btn-outline" type="button" id="add-bank">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          Agregar banco
-        </button>
       </div>
       <div class="modal-body">
-        <div class="item-list" id="banks-list"></div>
+        <section class="bank-group" aria-labelledby="banks-group-title">
+          <div class="list-head">
+            <div>
+              <h3 id="banks-group-title">Bancos</h3>
+              <p>Cuentas, ahorros, deudas, tarjetas e inversiones.</p>
+            </div>
+            <button class="btn btn-sm btn-outline" type="button" id="add-bank">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Agregar banco
+            </button>
+          </div>
+          <div class="item-list" id="banks-list"></div>
+        </section>
+        <section class="bank-group" aria-labelledby="brokers-group-title">
+          <div class="list-head">
+            <div>
+              <h3 id="brokers-group-title">Brokers</h3>
+              <p>Solo inversiones y movimientos con tus otros bancos.</p>
+            </div>
+            <button class="btn btn-sm btn-outline" type="button" id="add-broker">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+              Agregar broker
+            </button>
+          </div>
+          <div class="item-list" id="brokers-list"></div>
+        </section>
       </div>
       <div class="modal-actions">
         <button class="btn btn-primary" value="close">Listo</button>
