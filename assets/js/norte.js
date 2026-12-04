@@ -48,26 +48,39 @@
     toastTimer = setTimeout(() => toastEl.classList.remove("is-on"), 3400);
   }
 
-  function formatMoney(value, currency) {
-    const locale = currency === "COP" ? "es-CO" : "en-US";
-    return new Intl.NumberFormat(locale, {
+  // Todas las cifras usan punto para los miles y coma para los decimales (16.000 · 14.600,32), también en dólares
+  const NUMBER_LOCALE = "es-CO";
+
+  function formatMoneyDigits(value, currency, minDigits, maxDigits) {
+    return new Intl.NumberFormat(NUMBER_LOCALE, {
       style: "currency",
       currency,
-      maximumFractionDigits: currency === "COP" ? 0 : 2
-    }).format(Number.isFinite(value) ? value : 0);
+      currencyDisplay: "narrowSymbol",
+      minimumFractionDigits: minDigits,
+      maximumFractionDigits: maxDigits
+    }).format(Number.isFinite(Number(value)) ? Number(value) : 0);
   }
 
-  function formatCompact(value, currency) {
-    const locale = currency === "COP" ? "es-CO" : "en-US";
-    return new Intl.NumberFormat(locale, {
+  function formatMoney(value, currency) {
+    const digits = currency === "COP" ? 0 : 2;
+    return formatMoneyDigits(value, currency, digits, digits);
+  }
+
+  function formatMoneyDec(value, currency) {
+    return formatMoneyDigits(value, currency, 2, 2);
+  }
+
+  // El navegador mezcla «k» y «K» para los miles; se deja siempre «mil» (2,5 mil · 20 mil · 1,3 M)
+  function formatCompact(value) {
+    return new Intl.NumberFormat(NUMBER_LOCALE, {
       notation: "compact",
       compactDisplay: "short",
       maximumFractionDigits: 1
-    }).format(Number.isFinite(value) ? value : 0);
+    }).format(Number.isFinite(value) ? value : 0).replace(/[\s\u00a0]?[kK]$/, "\u00a0mil");
   }
 
   function formatPct(value, digits = 1) {
-    return `${Number(value || 0).toLocaleString("es-CO", {
+    return `${Number(value || 0).toLocaleString(NUMBER_LOCALE, {
       minimumFractionDigits: digits,
       maximumFractionDigits: digits
     })}%`;
@@ -728,6 +741,7 @@
     FEATURES,
     toast,
     formatMoney,
+    formatMoneyDec,
     formatCompact,
     formatPct,
     downloadSnapshot,

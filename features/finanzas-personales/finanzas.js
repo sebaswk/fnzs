@@ -419,13 +419,7 @@
   }
 
   function moneyDec(value, currency = CURRENCY) {
-    const locale = currency === "COP" ? "es-CO" : "en-US";
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(Number.isFinite(Number(value)) ? Number(value) : 0);
+    return Norte.formatMoneyDec(value, currency);
   }
 
   function moneyInv(value, pot) {
