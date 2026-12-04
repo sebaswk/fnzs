@@ -107,4 +107,13 @@
   .table-scroll {
     max-height: 480px;
   }
+
+  .results-tabs .tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .results-tabs .tabs button {
+    flex: 1 0 auto;
+  }
 }

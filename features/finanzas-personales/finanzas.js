@@ -1088,10 +1088,15 @@
     if (extraClass) strong.className = extraClass;
     strong.textContent = value;
     article.append(k, strong);
-    if (sub) {
+    // Con una lista, cada dato va en su propia línea (así una cifra larga no queda partida a la mitad)
+    if (Array.isArray(sub) ? sub.length : sub) {
       const p = document.createElement("p");
       p.className = "sub";
-      p.textContent = sub;
+      if (Array.isArray(sub)) {
+        sub.forEach((line) => p.appendChild(Object.assign(document.createElement("span"), { className: "sub-line", textContent: line })));
+      } else {
+        p.textContent = sub;
+      }
       article.appendChild(p);
     }
     return article;
@@ -1171,6 +1176,7 @@
     movimientos: "meses",
     patrimonio: "patrimonio",
     factura: "factura",
+    calculos: "tesoreria",
     tesoreria: "tesoreria"
   };
 
@@ -1557,7 +1563,7 @@
           money(patrimonio.savings + patrimonio.investments),
           carry.priorFlow > 0
             ? "Incluye lo que traes de años anteriores"
-            : `Ahorros ${money(patrimonio.savings)} · Inversiones ${money(patrimonio.investments)}`
+            : [`Ahorros ${money(patrimonio.savings)}`, `Inversiones ${money(patrimonio.investments)}`]
         ),
       metric(
         "Te quedó libre",
@@ -1670,8 +1676,8 @@
     // Un broker solo muestra inversiones; lo demás aparece solo si ya tenía datos
     const broker = activeIsBroker();
     const visible = OVERVIEW_SECTIONS.filter((section) => !broker || section.id === "invest" || stats[section.id].count > 0);
-    let current = visible.find((section) => section.id === overviewSection);
-    if (!current) current = visible.find((section) => stats[section.id].count > 0) || visible[0];
+    // Nada se abre solo: una casilla muestra su detalle al tocarla y se cierra al tocarla otra vez
+    const current = visible.find((section) => section.id === overviewSection) || null;
     picker.replaceChildren();
     visible.forEach((section) => {
       const stat = stats[section.id];
@@ -1679,8 +1685,7 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = `egreso-tile${selected ? " is-active" : ""}${stat.count ? " has-rows" : ""}`;
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-selected", String(selected));
+      button.setAttribute("aria-expanded", String(selected));
       button.setAttribute("aria-controls", `overview-panel-${section.id}`);
       button.dataset.overview = section.id;
       button.append(
@@ -1692,8 +1697,10 @@
         })
       );
       button.addEventListener("click", () => {
-        overviewSection = section.id;
-        renderOverviewPicker(true);
+        overviewSection = selected ? null : section.id;
+        renderOverviewPicker(false);
+        const tile = picker.querySelector(`[data-overview="${section.id}"]`);
+        if (tile) tile.focus();
       });
       picker.appendChild(button);
     });
@@ -1701,6 +1708,8 @@
       const panel = document.getElementById(`overview-panel-${section.id}`);
       if (panel) panel.hidden = section !== current;
     });
+    const card = picker.closest(".overview-card");
+    if (card) card.classList.toggle("has-open", Boolean(current));
     if (focusActive) {
       const tile = picker.querySelector(".egreso-tile.is-active");
       if (tile) tile.focus();
@@ -2517,7 +2526,7 @@
         const toggle = document.createElement("button");
         toggle.type = "button";
         toggle.className = "bank-fold-btn";
-        toggle.textContent = open ? "▾" : "▸";
+        toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
         toggle.setAttribute("aria-expanded", open ? "true" : "false");
         toggle.setAttribute("aria-label", `${open ? "Compactar" : "Expandir"} ${bankName(bankId)}`);
         toggle.addEventListener("click", () => {

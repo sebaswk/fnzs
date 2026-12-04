@@ -105,7 +105,7 @@
         </div>
         <p class="toolbar-note">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-          <span>Para agregar o editar años, bancos y brokers, usa el menú de la izquierda, en «Estás viendo».</span>
+          <span>Para agregar o editar el año, bancos y brokers, usa el menú de la izquierda.</span>
         </p>
       </section>
 
@@ -154,7 +154,7 @@
         <div class="tabs" role="tablist" aria-label="Herramientas">
           <button type="button" role="tab" data-tab="tesoreria" id="btn-tesoreria" aria-selected="false">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M3.5 9.5h17M3.5 15h17M9.5 4v16"/></svg>
-            Tesorería
+            Cálculos
           </button>
         </div>
       </div>
@@ -194,12 +194,12 @@
           <div class="list-head">
             <div>
               <h2>Lo que debes y lo que tienes</h2>
-              <p>Elige qué quieres ver: deudas, tarjetas, ahorros o inversiones.</p>
+              <p>Toca una casilla para ver su detalle y tócala otra vez para cerrarla.</p>
             </div>
           </div>
-          <div class="egreso-picker overview-picker" id="overview-picker" role="tablist" aria-label="Deudas, tarjetas, ahorros e inversiones"></div>
+          <div class="egreso-picker overview-picker" id="overview-picker" role="group" aria-label="Deudas, tarjetas, ahorros e inversiones"></div>
           <div class="egreso-panels">
-            <div class="egreso-panel overview-panel" id="overview-panel-debts" role="tabpanel" aria-label="Deudas">
+            <div class="egreso-panel overview-panel" id="overview-panel-debts" role="region" aria-label="Deudas" hidden>
               <div class="list-head">
                 <div>
                   <h3>Deudas</h3>
@@ -217,7 +217,7 @@
               <div class="list-total" id="debts-total" hidden></div>
             </div>
 
-            <div class="egreso-panel overview-panel" id="overview-panel-cards" role="tabpanel" aria-label="Tarjetas de crédito">
+            <div class="egreso-panel overview-panel" id="overview-panel-cards" role="region" aria-label="Tarjetas de crédito" hidden>
               <div class="list-head">
                 <div>
                   <h3>Tarjetas de crédito</h3>
@@ -235,7 +235,7 @@
               <div class="list-total" id="cards-total" hidden></div>
             </div>
 
-            <div class="egreso-panel overview-panel" id="overview-panel-savings" role="tabpanel" aria-label="Ahorros">
+            <div class="egreso-panel overview-panel" id="overview-panel-savings" role="region" aria-label="Ahorros" hidden>
               <div class="list-head">
                 <div>
                   <h3>Ahorros</h3>
@@ -253,7 +253,7 @@
               <div class="list-total" id="savings-total" hidden></div>
             </div>
 
-            <div class="egreso-panel overview-panel" id="overview-panel-invest" role="tabpanel" aria-label="Inversiones">
+            <div class="egreso-panel overview-panel" id="overview-panel-invest" role="region" aria-label="Inversiones" hidden>
               <div class="list-head">
                 <div>
                   <h3>Inversiones</h3>

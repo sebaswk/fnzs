@@ -77,7 +77,7 @@
     let hi = Math.max(0, max);
     if (hi === lo) hi = lo + 1;
     const step = niceStep(hi - lo, count);
-    lo = Math.floor(lo / step - 1e-9) * step;
+    lo = Math.floor(lo / step + 1e-9) * step;
     hi = Math.ceil(hi / step - 1e-9) * step;
     const ticks = [];
     for (let v = lo; v <= hi + step / 2; v += step) ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);

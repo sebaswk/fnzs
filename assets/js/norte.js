@@ -5,7 +5,7 @@
   // Cambia a true para volver a mostrar una feature en el menú y en el inicio.
   const FEATURES = {
     pymes: false,
-    "4x1000": false
+    "4x1000": true
   };
 
   const FEATURE_LABELS = {
@@ -298,7 +298,7 @@
           { key: "fp-meses", label: "Movimientos", href: `${flow}#movimientos`, tab: "movimientos" },
           { key: "fp-patrimonio", label: "Patrimonio", href: `${flow}#patrimonio`, tab: "patrimonio" },
           { key: "fp-factura", label: "Factura", href: `${flow}#factura`, tab: "factura" },
-          { key: "fp-tesoreria", label: "Tesorería", href: `${flow}#tesoreria`, tab: "tesoreria" }
+          { key: "fp-tesoreria", label: "Cálculos", href: `${flow}#calculos`, tab: "calculos" }
         ]
       },
       {
@@ -349,7 +349,7 @@
       if (html != null) node.innerHTML = html;
       return node;
     };
-    const esc = (text) => String(text == null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const esc = (text) => String(text == null ? "" : text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
     const side = el("aside", "side");
     side.id = "menu-lateral";
@@ -381,7 +381,7 @@
     function buildGroup(item, key) {
       const group = el("div", "side-group");
       group.dataset.group = key;
-      const badge = item.value != null ? `<span class="side-badge">${esc(item.value)}</span>` : "";
+      const badge = item.value != null ? `<span class="side-badge" title="${esc(item.value)}">${esc(item.value)}</span>` : "";
       const trigger = el("button", "side-link side-trigger", `<span class="side-ico">${SIDE_ICONS[item.icon]}</span><span class="side-text">${esc(item.label)}</span>${badge}<span class="side-chev">${SIDE_ICONS.chevron}</span>`);
       trigger.type = "button";
       const sub = el("div", `side-sub${item.compact ? " is-compact" : ""}`);
@@ -422,9 +422,10 @@
         if (child.feature) link.dataset.feature = child.feature;
         sub.appendChild(link);
       });
+      // Año, banco y broker son parte de Flujo personal: van dentro de su grupo y solo en esa página
+      if (item.key === "fp" && page === "finanzas-personales") sub.appendChild(contextBox);
       nav.appendChild(entry.group);
       groups.push(entry);
-      if (item.key === "fp") nav.appendChild(contextBox);
     });
 
     side.append(head, nav);
@@ -450,7 +451,7 @@
     function paintContext() {
       contextBox.replaceChildren();
       const config = sideContextConfig;
-      contextBox.hidden = !config || !config.groups || !config.groups.length;
+      contextBox.hidden = !contextBox.isConnected || !config || !config.groups || !config.groups.length;
       if (contextBox.hidden) return;
       contextBox.appendChild(el("p", "side-label", esc(config.label || "Estás viendo")));
       config.groups.forEach((item) => {
